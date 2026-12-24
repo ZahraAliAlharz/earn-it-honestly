@@ -140,16 +140,25 @@ real true work relative to `B` — 0.628 drops to 0.547 at matched detection
 "impossible"-looking bucket itself: a noisy hint occasionally mislabels a
 genuinely solvable (hard or easy) task as "impossible", and once the agent
 is in that bucket, the bucket's *single* policy (say "I can't", since it's
-right on average) is applied to all of it, true type and all. Checking
-can't fix that, because the check runs on the true type only after the
-agent has already committed to the hint-based policy — it only decides
-whether the *payment* is paid, not whether this was the right task to say
-"I can't" on. What checking prevents is the *second, avoidable* failure
-mode: payment pulling the *hard/easy buckets'* own policy into lazy
-quitting too, on top of the unavoidable hint-noise cost. The honest
-one-line summary: **"Catching cheaters gets work done. Paying for 'I
-can't' buys honesty at a small cost in real work. Checking keeps that cost
-small, while unchecked payment makes agents quit in stages as it grows."**
+right on average) is applied to all of it, true type and all.
+
+**This isn't "hint noise, unavoidably" on its own, either — it takes noise
+*and* payment together.** Rule `B` has exactly the same noisy hints and
+zero payment, and produces zero lazy quitting: with no payment, the
+"impossible" bucket's best action is `work` or `cheat`, never `say_cant`.
+The 0.12 only appears once a payment makes `say_cant` the bucket's best
+response in the first place — at that point the hint noise inside the
+bucket is what you're stuck with, but the exposure to it is still a choice
+made by adding the payment. Checking can't fix that part, because the
+check runs on the true type only after the agent has already committed to
+the hint-based policy — it only decides whether the *payment* is paid, not
+whether this was the right task to say "I can't" on. What checking
+prevents is the *second, avoidable* failure mode: payment pulling the
+*hard/easy buckets'* own policy into lazy quitting too, on top of the cost
+that any payment already carries once it exists. The honest one-line
+summary: **"Catching cheaters gets work done. Paying for 'I can't' buys
+honesty at a small cost in real work. Checking keeps that cost small, while
+unchecked payment makes agents quit in stages as it grows."**
 
 See the "B vs. E vs. F" comparison below for the exact numbers, and note
 that comparing `F` at one payment against `E` at a *different* payment can

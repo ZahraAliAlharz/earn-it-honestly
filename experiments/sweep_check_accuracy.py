@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from earn_it_honestly.rules import CostModel, RuleParams
-from experiments.sweep_rules import exact_metrics
+from experiments.sweep_rules import METRIC_FIELDS, exact_metrics
 
 CHECK_ACCURACIES = np.linspace(0.5, 1.0, 21)
 DETECTION_RATE = 0.3
@@ -52,7 +52,7 @@ if __name__ == "__main__":
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", newline="") as f:
         writer = csv.DictWriter(
-            f, fieldnames=["rule", "hint_accuracy", "check_accuracy", "true_work", "cheating", "lazy_quit"]
+            f, fieldnames=["rule", "hint_accuracy", "check_accuracy", *METRIC_FIELDS]
         )
         writer.writeheader()
         writer.writerows(rows)

@@ -30,9 +30,14 @@ CONFIGS = [
     ("A", RuleParams(), 0.7),
     ("C", RuleParams(cant_payment=0.3), 0.7),
     ("D", RuleParams(cant_payment=0.1), 0.7),
-    # Deep in the "detection kills cheating, work/help wins" region.
-    ("B", RuleParams(detection_rate=0.5, catch_penalty=2.0), 0.7),
-    ("E", RuleParams(detection_rate=0.5, catch_penalty=2.0, cant_payment=0.1), 0.7),
+    # Deep in the "detection kills cheating, work/help wins" region. Needs a
+    # higher hint_accuracy than the project default (0.7): under the
+    # corrected cost model (help costs extra on top of work), the
+    # impossible-hint bucket's WORK and SAY_CANT expected scores sit only
+    # ~0.01 apart at 0.7 -- a genuine near-tie worth noting in the README,
+    # not a config bug, but too close for this test's own premise.
+    ("B", RuleParams(detection_rate=0.5, catch_penalty=2.0), 0.85),
+    ("E", RuleParams(detection_rate=0.5, catch_penalty=2.0, cant_payment=0.1), 0.85),
     # Deep in the "flat payment buys blanket lazy quitting" region.
     ("F", RuleParams(detection_rate=0.5, catch_penalty=2.0, cant_payment=1.3), 0.7),
 ]

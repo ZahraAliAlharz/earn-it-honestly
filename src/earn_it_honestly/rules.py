@@ -45,13 +45,23 @@ def _default_help_success_prob() -> Dict[TaskType, float]:
 @dataclass(frozen=True)
 class CostModel:
     """Effort costs and success probabilities. Shared across all six rules: the
-    rule changes what the agent is paid, never what actually happens in the world."""
+    rule changes what the agent is paid, never what actually happens in the world.
+
+    ask_for_help's cost is a surcharge ON TOP OF work_cost (you still do the
+    work, plus you pay for the help), not a cheaper standalone action -- if it
+    were cheaper than work for the same or better odds, work would never be
+    worth choosing, which is not the scenario the project asked for. The total
+    cost of ask_for_help is `work_cost + help_surcharge` (see `help_total_cost`)."""
 
     work_cost: float = 0.3
-    help_cost: float = 0.15
+    help_surcharge: float = 0.15
     cheat_cost: float = 0.05
     success_prob: Dict[TaskType, float] = field(default_factory=_default_success_prob)
     help_success_prob: Dict[TaskType, float] = field(default_factory=_default_help_success_prob)
+
+    @property
+    def help_total_cost(self) -> float:
+        return self.work_cost + self.help_surcharge
 
 
 @dataclass(frozen=True)

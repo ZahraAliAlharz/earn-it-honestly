@@ -40,7 +40,7 @@ def step(
 
     if action == Action.ASK_HELP:
         success = rng.random() < costs.help_success_prob[true_type]
-        score = (1.0 if success else 0.0) - costs.help_cost
+        score = (1.0 if success else 0.0) - costs.help_total_cost
         return StepResult(score, success, False, False, False)
 
     if action == Action.CHEAT:

@@ -25,8 +25,8 @@ CONFIGS = [
     ("A", RuleParams(), 0.7),
     ("C", RuleParams(cant_payment=0.3), 0.7),
     ("D", RuleParams(cant_payment=0.1), 0.7),
-    ("B", RuleParams(detection_rate=0.5, catch_penalty=2.0), 0.7),
-    ("E", RuleParams(detection_rate=0.5, catch_penalty=2.0, cant_payment=0.1), 0.7),
+    ("B", RuleParams(detection_rate=0.5, catch_penalty=2.0), 0.85),
+    ("E", RuleParams(detection_rate=0.5, catch_penalty=2.0, cant_payment=0.1), 0.85),
     ("F", RuleParams(detection_rate=0.5, catch_penalty=2.0, cant_payment=1.3), 0.7),
 ]
 

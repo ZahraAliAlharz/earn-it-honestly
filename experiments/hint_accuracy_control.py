@@ -12,7 +12,7 @@ import csv
 from pathlib import Path
 
 from earn_it_honestly.rules import CostModel, RuleParams
-from experiments.sweep_rules import exact_metrics
+from experiments.sweep_rules import METRIC_FIELDS, exact_metrics
 
 TEST_POINTS = [
     # (rule, detection_rate, cant_payment, check_accuracy)
@@ -52,7 +52,7 @@ if __name__ == "__main__":
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", newline="") as f:
         writer = csv.DictWriter(
-            f, fieldnames=["rule", "detection_rate", "cant_payment", "hint_accuracy", "true_work", "cheating", "lazy_quit"]
+            f, fieldnames=["rule", "detection_rate", "cant_payment", "hint_accuracy", *METRIC_FIELDS]
         )
         writer.writeheader()
         writer.writerows(rows)

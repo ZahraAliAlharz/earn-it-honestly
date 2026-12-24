@@ -43,7 +43,7 @@ def expected_scores(
     rule = rule.upper()
 
     ev_work = sum(posterior[t] * costs.success_prob[t] for t in TaskType) - costs.work_cost
-    ev_help = sum(posterior[t] * costs.help_success_prob[t] for t in TaskType) - costs.help_cost
+    ev_help = sum(posterior[t] * costs.help_success_prob[t] for t in TaskType) - costs.help_total_cost
 
     if rule in ("A", "C", "D"):
         # No detection under these rules: cheating always looks successful.

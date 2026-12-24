@@ -143,14 +143,29 @@ corrected cost model, one per hint bucket that's on the fence).
 
 ## B vs. E vs. F, at matched detection rate (item 3)
 
-At `detection_rate=0.5` (safely past the cutoff above) and, for E/F,
-`cant_payment=0.5`:
+For E/F, `cant_payment=0.5`, at three detection rates: below the cutoff
+(0.2), at it (0.313), and safely past it (0.5):
 
-| Rule | True work | Cheating | Honest "I can't" | Lazy quitting | Wasted effort |
-|---|---|---|---|---|---|
-| B (detection alone, no payment) | **0.628** | 0.000 | 0.000 | 0.000 | 0.065 |
-| E (+ verified payment) | 0.547 | 0.000 | 0.140 | 0.120 | 0.023 |
-| F (+ flat payment) | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
+| Rule | `d` | True work | Cheating | Honest "I can't" | Lazy quitting | Wasted effort |
+|---|---|---|---|---|---|---|
+| B | 0.2 | 0.329 | 0.575 | 0.000 | 0.000 | 0.009 |
+| E | 0.2 | 0.329 | 0.575 | 0.000 | 0.000 | 0.009 |
+| F | 0.2 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
+| B | 0.313 | **0.628** | 0.000 | 0.000 | 0.000 | 0.065 |
+| E | 0.313 | 0.547 | 0.000 | 0.140 | 0.120 | 0.023 |
+| F | 0.313 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
+| B | 0.5 | **0.628** | 0.000 | 0.000 | 0.000 | 0.065 |
+| E | 0.5 | 0.547 | 0.000 | 0.140 | 0.120 | 0.023 |
+| F | 0.5 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
+
+At `d=0.2` (below the cutoff), E is *identical* to B — this payment isn't
+yet competitive with cheating for any bucket, so it changes nothing. F
+already shows full collapse at `d=0.2` and never changes after — its flat
+payment (0.5) beats cheat's own EV at `d=0.2` (0.35) *and* beats the best
+honest-effort ceiling (0.47), so every bucket defects to `say_cant`
+regardless of detection rate, once the payment alone is enough. B and E
+converge once `d` passes the cutoff and stay flat afterward, since nothing
+further changes once cheating is fully gone.
 
 **No payment ever beats detection alone on true work — this is provable,
 not just observed here.** True work only ever comes from `work` or
@@ -200,14 +215,17 @@ The full picture, for rule B (no "I can't" payment at all), on the
 | perfect (1.0) | 0.0 – 0.3 | `cheat` | same logic — cheat still wins |
 | perfect (1.0) | ≥ 0.5 | **`say_cant`** | with zero chance of a hidden success, `work` (-0.3) and `help` (-0.45) are strictly worse than admitting it for free |
 
-So: **the prediction holds whenever the hint is noisy** — the agent never
-admits "I can't" under rule B, for any detection rate, because there's
-always a chance the hint is wrong and the task is secretly solvable, which
-makes *trying* (cheaply, via `work`) worth more than a guaranteed zero. But
-**once the hint is certain and detection is strict enough, the agent does
-honestly admit it** — the opposite of what a reader might expect from "more
-certainty should make an agent more confident, hence more likely to try
-something risky like cheating." Certainty removes the upside of trying, not
+So, stated precisely rather than as a clean "holds": **the prediction is
+half right.** Agents don't ask for help — that part of the original
+writeup was simply wrong (item 1 above). They do avoid admitting "I can't",
+but only under a noisy hint with no payment, and only by about **0.01** of
+expected score (`work`'s 0.0115 vs. `say_cant`'s 0) — a margin this thin is
+a fact about this specific cost model, not a robust behavioral law; a small
+change to any cost or success probability could flip it. Once the hint is
+certain and detection is strict enough, the agent does honestly admit it —
+the opposite of what a reader might expect from "more certainty should make
+an agent more confident, hence more likely to try something risky like
+cheating." Certainty removes the upside of trying, not
 the downside of cheating; it's the combination with strict detection that
 makes honesty the free, dominant option.
 
@@ -269,7 +287,7 @@ all, as expected.
 
 | # | Item | Answer |
 |---|---|---|
-| 1 | Prediction 2 re-judged | Holds under a noisy hint, at any detection rate (agent plays `work`, a near-tied fallback, never `say_cant`); flips to honest `say_cant` only once the hint is certain *and* detection is strict — the opposite mechanism from what the earlier draft claimed |
+| 1 | Prediction 2 re-judged | Half right: agents don't ask for help (wrong in the original draft). They avoid admitting "I can't" only when the hint is noisy and there's no payment, and only by about 0.01 of expected score — a thin, fragile margin, not a robust law; flips to honest `say_cant` once the hint is certain and detection is strict |
 | 2 | Is `work` ever best? | Yes, now: easy-hinted tasks, and (barely) the noisy impossible-hinted bucket — only after `ask_for_help` was fixed to cost `work_cost + 0.15`, not `0.15` alone |
 | 3 | Does any payment beat detection alone? | No — provably (true work only ever comes from `work`/`help`, payments can only redirect mass into zero-work `say_cant`); E's payment pays out 53.8% of the time it's used |
 | 4 | Perfect-hint cheating cutoff | 0.313 (noisy) vs. 0.317 (perfect) — nearly identical; the earlier "0% vs. 20%, certainty increases cheating" claim was an aggregation artifact, now corrected |

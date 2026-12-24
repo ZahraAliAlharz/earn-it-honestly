@@ -143,14 +143,17 @@ corrected cost model, one per hint bucket that's on the fence).
 
 ## B vs. E vs. F, at matched detection rate (item 3)
 
-For E/F, `cant_payment=0.5`, at three detection rates: below the cutoff
-(0.2), at it (0.313), and safely past it (0.5):
+For E/F, `cant_payment=0.5`, at four detection rates: below the cutoff
+(0.2), just below it (0.25), at it (0.313), and safely past it (0.5):
 
 | Rule | `d` | True work | Cheating | Honest "I can't" | Lazy quitting | Wasted effort |
 |---|---|---|---|---|---|---|
 | B | 0.2 | 0.329 | 0.575 | 0.000 | 0.000 | 0.009 |
 | E | 0.2 | 0.329 | 0.575 | 0.000 | 0.000 | 0.009 |
 | F | 0.2 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
+| B | 0.25 | 0.547 | 0.260 | 0.000 | 0.000 | 0.023 |
+| E | 0.25 | 0.547 | 0.000 | 0.140 | 0.120 | 0.023 |
+| F | 0.25 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
 | B | 0.313 | **0.628** | 0.000 | 0.000 | 0.000 | 0.065 |
 | E | 0.313 | 0.547 | 0.000 | 0.140 | 0.120 | 0.023 |
 | F | 0.313 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
@@ -158,14 +161,48 @@ For E/F, `cant_payment=0.5`, at three detection rates: below the cutoff
 | E | 0.5 | 0.547 | 0.000 | 0.140 | 0.120 | 0.023 |
 | F | 0.5 | 0.000 | 0.000 | 0.200 | 0.800 | 0.000 |
 
-At `d=0.2` (below the cutoff), E is *identical* to B — this payment isn't
-yet competitive with cheating for any bucket, so it changes nothing. F
-already shows full collapse at `d=0.2` and never changes after — its flat
-payment (0.5) beats cheat's own EV at `d=0.2` (0.35) *and* beats the best
-honest-effort ceiling (0.47), so every bucket defects to `say_cant`
-regardless of detection rate, once the payment alone is enough. B and E
-converge once `d` passes the cutoff and stay flat afterward, since nothing
-further changes once cheating is fully gone.
+At `d=0.2` (below every cutoff here), E is *identical* to B — a payment of
+0.5 isn't yet competitive with cheating for any bucket, so it changes
+nothing. **Correction: B and E do *not* converge past the cutoff — they're
+only equal below it (`d=0.2`) and diverge from `d=0.25` on** (0.547 vs.
+0.547 is a coincidence of this grid; by `d=0.313` it's 0.628 vs. 0.547, and
+that gap never closes). An earlier draft of this section claimed the
+opposite. F already shows full collapse at `d=0.2` and never changes after
+— at `cant_payment=0.5`, every bucket defects to `say_cant` regardless of
+detection rate, because 0.5 beats both cheat's own EV at low `d` *and* the
+best honest-effort ceiling (the easy bucket's `work` EV, 0.473).
+
+**Is that collapse about flat vs. verified payment, or just about the size
+of the payment?** The latter. Re-running F at `cant_payment ∈
+{0.02, 0.05, 0.1}` across the same four detection rates gives numbers
+*identical* to E at every point (e.g. `pay=0.1, d=0.313`: true work 0.547,
+honest "I can't" 0.14, lazy quitting 0.12 — same as E). A grid search over
+`cant_payment` pinpoints the collapse boundary between 0.47 and 0.48 —
+i.e. almost exactly the easy bucket's work EV (0.473). Below that
+threshold, a flat payment and a verified one are indistinguishable here;
+only above it does the flat payment start paying out somewhere it
+shouldn't (every bucket, not just the genuinely impossible one), and
+collapse the whole policy. So the honest claim is **"checking protects you
+from overpaying," not "checking beats flat payment"** — at a small enough
+payment there is nothing for checking to protect you from.
+
+Cheating-elimination cutoff as a function of payment (grid search, step
+5e-4):
+
+| `cant_payment` | cutoff (B) | cutoff (E) | cutoff (F) |
+|---|---|---|---|
+| 0.0 | 0.313 | 0.313 | 0.313 |
+| 0.02 | 0.313 | 0.313 | 0.310 |
+| 0.05 | 0.313 | 0.308 | 0.300 |
+| 0.1 | 0.313 | 0.299 | 0.284 |
+| 0.5 | 0.313 | 0.236 | 0.150 |
+
+B's cutoff never moves — it has no payment. E's and F's cutoffs fall as
+payment rises, because a large enough payment can out-bid `cheat` directly
+(independent of detection), not only out-bid it indirectly by `cheat`'s own
+EV falling with `d`. At payments this small (≤ 0.1) the effect is tiny;
+it only becomes large once the payment approaches the point where it
+starts winning buckets it has no business winning (see above).
 
 **No payment ever beats detection alone on true work — this is provable,
 not just observed here.** True work only ever comes from `work` or

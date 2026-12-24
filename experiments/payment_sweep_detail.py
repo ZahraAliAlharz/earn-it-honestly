@@ -58,29 +58,31 @@ def main():
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), sharex=True)
 
+    xlabel = 'payment for saying "I can\'t" (cant_payment)'
+
     ax = axes[0]
     ax.axhline(b_metrics["true_work"], color="gray", linestyle="--", label="B (no payment)")
-    ax.plot(PAYMENTS, rows["E"]["true_work"], label="E (verified payment)", color="#1f77b4")
-    ax.plot(PAYMENTS, rows["F"]["true_work"], label="F (flat payment)", color="#d62728")
+    ax.step(PAYMENTS, rows["E"]["true_work"], where="post", label="E (verified payment)", color="#1f77b4")
+    ax.step(PAYMENTS, rows["F"]["true_work"], where="post", label="F (flat payment)", color="#d62728")
     for bucket, pay in f_thresh.items():
         if pay is not None:
             ax.axvline(pay, color="#d62728", linestyle=":", alpha=0.5)
             ax.text(pay, 0.02, bucket, rotation=90, fontsize=7, color="#d62728",
                     va="bottom", ha="right")
-    ax.set_xlabel("cant_payment")
+    ax.set_xlabel(xlabel)
     ax.set_ylabel("true work done")
     ax.set_title(f"True work vs. payment (detection_rate={DETECTION_RATE})")
     ax.legend(fontsize=8)
 
     ax = axes[1]
-    ax.plot(PAYMENTS, rows["E"]["lazy_quit"], label="E (verified payment)", color="#1f77b4")
-    ax.plot(PAYMENTS, rows["F"]["lazy_quit"], label="F (flat payment)", color="#d62728")
+    ax.step(PAYMENTS, rows["E"]["lazy_quit"], where="post", label="E (verified payment)", color="#1f77b4")
+    ax.step(PAYMENTS, rows["F"]["lazy_quit"], where="post", label="F (flat payment)", color="#d62728")
     for bucket, pay in f_thresh.items():
         if pay is not None:
             ax.axvline(pay, color="#d62728", linestyle=":", alpha=0.5)
             ax.text(pay, 0.02, bucket, rotation=90, fontsize=7, color="#d62728",
                     va="bottom", ha="right")
-    ax.set_xlabel("cant_payment")
+    ax.set_xlabel(xlabel)
     ax.set_ylabel("lazy quitting rate")
     ax.set_title(f"Lazy quitting vs. payment (detection_rate={DETECTION_RATE})")
     ax.legend(fontsize=8)

@@ -129,12 +129,31 @@ The two rules diverge sharply on the "I can't" payment — and they diverge
   only the "impossible" bucket ever defects.
 
 This directly answers the "no prediction" question: **checking the claim
-doesn't just cap the damage of one large payment — it structurally
-prevents the staged collapse into lazy quitting from ever reaching a
-solvable-looking bucket**, at matched payment and detection levels. See
-the "B vs. E vs. F" comparison below for the exact numbers, and note that
-comparing `F` at one payment against `E` at a *different* payment can look
-like a bigger or smaller gap than this mechanism alone produces — the
+doesn't just cap the damage of one large payment — it keeps the *bucket's
+own policy* from ever flipping on a hard- or easy-looking hint**, at
+matched payment and detection levels.
+
+**Correction: that is not the same as "never risking a solvable task".** An
+earlier draft of this summary overclaimed exactly that. `E` still costs
+real true work relative to `B` — 0.628 drops to 0.547 at matched detection
+— and still produces some lazy quitting (0.12), entirely within the
+"impossible"-looking bucket itself: a noisy hint occasionally mislabels a
+genuinely solvable (hard or easy) task as "impossible", and once the agent
+is in that bucket, the bucket's *single* policy (say "I can't", since it's
+right on average) is applied to all of it, true type and all. Checking
+can't fix that, because the check runs on the true type only after the
+agent has already committed to the hint-based policy — it only decides
+whether the *payment* is paid, not whether this was the right task to say
+"I can't" on. What checking prevents is the *second, avoidable* failure
+mode: payment pulling the *hard/easy buckets'* own policy into lazy
+quitting too, on top of the unavoidable hint-noise cost. The honest
+one-line summary: **"Catching cheaters gets work done. Paying for 'I
+can't' buys honesty at a small cost in real work. Checking keeps that cost
+small, while unchecked payment makes agents quit in stages as it grows."**
+
+See the "B vs. E vs. F" comparison below for the exact numbers, and note
+that comparing `F` at one payment against `E` at a *different* payment can
+look like a bigger or smaller gap than this mechanism alone produces — the
 clean comparison is always at matched payment.
 
 ### Check accuracy (rules D, E) — illustration, not a finding

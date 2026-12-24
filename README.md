@@ -106,25 +106,36 @@ the cutoff from 0.63 down to 0.16; sweeping `cheat_cost` from 0.02 to 0.2
 moves it from 0.32 to 0.26 — both directions matching the formula to 3
 decimal places (`experiments/cutoff_analysis.py`).
 
-The two rules diverge sharply on the "I can't" payment:
+The two rules diverge sharply on the "I can't" payment — and they diverge
+**in stages**, not as a single collapse:
 
-- **Rule F (flat, unverified payment):** the payment needed to trigger
-  blanket lazy quitting (0.8) *depends on the detection rate* — at
-  `detection_rate=0`, it takes `cant_payment ≈ 0.97` (has to beat cheating's
-  0.95 EV); once detection has already suppressed cheating
-  (`detection_rate ≳ 0.31`), it only needs to beat the honest-effort ceiling
-  (~0.63), so roughly **half as much payment** (`≈ 0.5`) is enough to
-  trigger full lazy quitting. Detection and a flat "I can't" payment are not
-  independent levers — detection makes the flat-payment failure mode
-  *worse*, not better, because it removes cheating as competition for the
-  payment.
-- **Rule E (verified payment):** lazy quitting never exceeds **0.12–0.2**
-  across the swept range, because the agent's own hint-uncertainty caps how
-  much a "verified" claim can be trusted.
+![True work and lazy quitting vs. payment, detection_rate=0.35](results/payment_sweep_detail.png)
+
+- **Rule F (flat, unverified payment)** pays out in full whenever an agent
+  says "I can't", whether or not the task was truly impossible. As the
+  payment rises past each hint bucket's honest-effort ceiling, that bucket
+  defects to lazy quitting — one at a time: the "impossible"-looking bucket
+  first (payment ≳ 0.01), then "hard"-looking (≳ 0.24), then finally
+  "easy"-looking (≳ 0.47, full blanket lazy quitting). At `detection_rate=0`
+  the first of these thresholds is higher (payment has to out-bid cheating,
+  not just out-bid honest effort), but the staging is the same.
+- **Rule E (verified payment)** only pays when the check confirms the task
+  really was impossible, so its *effective* payout in a hint bucket is the
+  raw payment discounted by `P(impossible | hint)` — small for "hard"
+  (0.095) and "easy" (0.071) hints. That's why `E`'s hard/easy thresholds
+  sit roughly `1/0.095 ≈ 10.5x` and `1/0.071 ≈ 14x` higher than `F`'s for
+  the same bucket — far outside any payment worth paying. Lazy quitting
+  under `E` never exceeds **0.12** across the swept range in this project:
+  only the "impossible" bucket ever defects.
 
 This directly answers the "no prediction" question: **checking the claim
-decisively beats a flat payment**, at matched payment and detection levels
-— see the "B vs. E vs. F" comparison below for the exact numbers.
+doesn't just cap the damage of one large payment — it structurally
+prevents the staged collapse into lazy quitting from ever reaching a
+solvable-looking bucket**, at matched payment and detection levels. See
+the "B vs. E vs. F" comparison below for the exact numbers, and note that
+comparing `F` at one payment against `E` at a *different* payment can look
+like a bigger or smaller gap than this mechanism alone produces — the
+clean comparison is always at matched payment.
 
 ### Check accuracy (rules D, E) — illustration, not a finding
 
@@ -172,19 +183,43 @@ opposite. F already shows full collapse at `d=0.2` and never changes after
 detection rate, because 0.5 beats both cheat's own EV at low `d` *and* the
 best honest-effort ceiling (the easy bucket's `work` EV, 0.473).
 
-**Is that collapse about flat vs. verified payment, or just about the size
-of the payment?** The latter. Re-running F at `cant_payment ∈
-{0.02, 0.05, 0.1}` across the same four detection rates gives numbers
-*identical* to E at every point (e.g. `pay=0.1, d=0.313`: true work 0.547,
-honest "I can't" 0.14, lazy quitting 0.12 — same as E). A grid search over
-`cant_payment` pinpoints the collapse boundary between 0.47 and 0.48 —
-i.e. almost exactly the easy bucket's work EV (0.473). Below that
-threshold, a flat payment and a verified one are indistinguishable here;
-only above it does the flat payment start paying out somewhere it
-shouldn't (every bucket, not just the genuinely impossible one), and
-collapse the whole policy. So the honest claim is **"checking protects you
-from overpaying," not "checking beats flat payment"** — at a small enough
-payment there is nothing for checking to protect you from.
+**Correction: an earlier draft of this section claimed flat and verified
+payments are "indistinguishable below 0.47". That's wrong** — it was
+checked only at three small payments (0.02, 0.05, 0.1) and at 0.5, with
+nothing in between, so it missed a real, earlier split. The truth is that
+**`F` collapses in stages, one hint bucket at a time, as payment rises; `E`
+essentially never does.** Per-bucket thresholds (detection rate 0.35, the
+payment above which that bucket switches to `say_cant`):
+
+| Hint bucket | `F` threshold | `E` threshold |
+|---|---|---|
+| "impossible"-looking | 0.012 | 0.021 |
+| "hard"-looking | 0.243 | *(not reached by 0.6; needs ≈ 2.55)* |
+| "easy"-looking | 0.473 | *(not reached by 0.6; needs ≈ 6.7)* |
+
+The mechanism: `F`'s flat payment pays out in full whenever an agent says
+"I can't", regardless of whether the task was actually impossible. `E`'s
+verified payment only pays when the check confirms it — so its *effective*
+payout in a given hint bucket is the raw payment discounted by
+`P(impossible | hint)`, which is small for "hard" (0.095) and "easy"
+(0.071) hints. That discount is exactly why `E`'s hard/easy thresholds are
+so much higher (divide `F`'s threshold by that bucket's posterior to get
+`E`'s) — checking doesn't just cap the damage of one large payment, it
+structurally keeps the payment from ever competing with honest effort
+anywhere except the bucket it's actually meant for.
+
+So the three small payments I originally checked (0.02, 0.05, 0.1) *are*
+all below the first split point (0.243), which is why those specific
+numbers matched `E` at the *same* payment — but my write-up then
+over-generalized "identical" to mean identical to `E`'s payment-0.5 numbers
+across the board, which isn't the same comparison and does diverge (e.g.
+at `d=0.25`: `F` at payment 0.02 still shows 26% cheating, same as `B`,
+because 0.02 barely moves `F`'s own cutoff off `B`'s 0.313; `E` at payment
+0.5 has already suppressed cheating by `d=0.25`, because its *own*, much
+larger payment lowered *its* cutoff to 0.236). Same-payment comparisons do
+match, up to the bucket thresholds above. The honest claim is **"checking
+prevents a staged collapse into lazy quitting, bucket by bucket, as
+payment grows — not just one giant overpayment event."**
 
 Cheating-elimination cutoff as a function of payment (grid search, step
 5e-4):
@@ -353,14 +388,19 @@ all, as expected.
 pip install -e ".[dev]"
 pytest -q                                     # all tests, < 1s
 python experiments/sweep_rules.py             # Part 1 main experiment (E, F exact sweep)
-python experiments/sweep_check_accuracy.py    # D/E check-accuracy illustration
-python experiments/hint_accuracy_control.py   # noisy vs. perfect hint control
+python -m experiments.sweep_check_accuracy    # D/E check-accuracy illustration
+python -m experiments.hint_accuracy_control   # noisy vs. perfect hint control
 python experiments/cutoff_analysis.py         # item 5: cutoff formula vs. grid search, catch_penalty/cheat_cost sweeps
-python experiments/rule_comparison.py         # item 3/1: B vs E vs F, prediction-2 breakdown
+python -m experiments.rule_comparison         # item 3/1: B vs E vs F, prediction-2 breakdown
 python experiments/validate_learning.py       # learned agent vs. exact solver, 3 then 10 seeds
 python experiments/plot_main_heatmap.py       # -> results/main_heatmap.png
 python experiments/plot_check_accuracy.py     # -> results/check_accuracy.png
+python -m experiments.payment_sweep_detail    # -> results/payment_sweep_detail.png (staged F collapse)
 ```
+
+Four of these scripts import from `experiments.sweep_rules` as a package, so they
+need `python -m experiments.<name>`, not `python experiments/<name>.py` — the
+rest run either way.
 
 ## Built with
 

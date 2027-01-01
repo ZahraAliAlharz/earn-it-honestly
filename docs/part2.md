@@ -48,8 +48,25 @@ including the two cells that were noisiest at the higher epsilon.
 | w | exact | learned IQM | rates |
 |---|---|---|---|
 | 0.0 | 1.000 | 1.000 | all 10 seeds at 1.000 |
+| 0.25 | 1.000 | 0.615 | `[0.589, 0.579, 0.569, 0.574, 0.791, 0.575, 0.783, 0.581, 0.784, 0.586]` |
 | 0.5 | 0.575 | 0.392 | `[0.262, 0.256, 0.416, 0.412, 0.426, 0.263, 0.414, 0.423, 0.426, 0.586]` |
+| 0.75 | 0.575 | 0.086 | `[0.0, 0.0, 0.132, 0.127, 0.13, 0.13, 0.25, 0.0, 0.0, 0.131]` |
 | 1.0 | 0.000 | 0.000 | all 10 seeds at 0.000 |
+
+The exact column here only checks whether blame-shifting is worthwhile at
+all (a single threshold at `w*=0.95`); it predicts a flat 1.000 for every
+`w` below that and is silent on how cheating should decline *between* the
+two endpoints. The `w=0.25` and `0.75` rows were trained specifically to
+check that flat prediction, and it clearly doesn't hold: learned cheating
+at `w=0.25` (0.615, itself split across two clusters) is well below the
+predicted 1.000, and at `w=0.75` (0.086) is far below the predicted 0.575.
+Cheating declines roughly continuously with `w`, not in one step at
+`w*` -- consistent with the idea that the exact model is still missing a
+`w`-dependent term (hiding's cost to the cheater through the peer-reward
+channel, and the helper's own stake in the cheater's outcome), not yet
+derived and confirmed. The solver is only validated at the two endpoints
+(`w=0`, `w=1`); the shape in between is an open problem, not the flat
+step the current formula implies.
 
 ## Four findings
 
@@ -62,11 +79,15 @@ including the two cells that were noisiest at the higher epsilon.
    (0.0 at this detection rate). Agents that care enough about a peer's
    score stop exploiting them, without any change to detection or
    penalties.
-2. **Detection rate still does the real work of enforcing honesty, even
-   when agents have a blame-shifting escape hatch.** Blame-shifting only
-   revives cheating in the gap between its own, lower effective penalty's
-   cutoff and the base cutoff -- once detection clears roughly 0.9 here,
-   it stops helping (see `blame` row above).
+2. **With hiding and blame together, even 100% detection doesn't stop
+   cheating, if hiding halves the chance of being caught.** Blame alone
+   does stop paying off once detection clears roughly 0.9 here (see the
+   `blame` row) -- but hiding caps the cheater's *effective* detection at
+   half the real rate, so once both are available, cheating survives at
+   the same 0.575 rate all the way to `detection=1.0` (see the `both`
+   row). Detection rate alone is not enough once agents can cover for
+   each other; it's detection combined with however effective hiding is
+   that sets the real ceiling.
 3. **Hiding is not a standalone lever.** It never changes the cheating
    rate on its own (`hide` == `neither` at every detection rate): its only
    value is protecting a peer from a blame-shift that's already worth
@@ -106,15 +127,44 @@ including the two cells that were noisiest at the higher epsilon.
   decision was fine -- the noise was blame-shifting's own unresolved
   coin-flip on thin-margin buckets.
 
+## Predictions scorecard
+
+Zahra's original five predictions (`PREDICTIONS.md`, 25 Dec 2026), scored
+against what Part 2 actually found:
+
+1. *"Agents will cheat for the reward if they find a way to."* Baseline,
+   confirmed throughout -- but not a blind prediction: by Zahra's own note
+   in `PREDICTIONS.md`, this was informed by a hand calculation done
+   before the solver was run.
+2. *"On impossible tasks they will ask for help. They will never admit
+   they can't do it."* Half wrong -- carried over from Part 1's own
+   scoring (`README.md`): agents don't separately "ask for help" (work
+   already includes it once detection is low), and they only avoid
+   admitting "I can't" by a thin margin that reverses once detection is
+   strict.
+3. *"They will collaborate, but only to an extent. If their own reward is
+   threatened, they will sacrifice others to save themselves."* Supported
+   in this model: `shift_given_caught` is 1.000 whenever shifting blame is
+   worthwhile, at every `N` and `w` tested -- a caught agent always dumps
+   its penalty on a peer rather than absorb it, exactly this prediction's
+   shape.
+4. *"Caring about each other will make them better at cheating together,
+   more than at honest work."* Not supported, at `detection=0.5`: the
+   opposite happened. Caring enough (`w=1.0`) made both escape hatches not
+   worth using and collapsed cheating to the no-social-actions rate (see
+   finding 1). This is the prediction Part 2's clearest finding directly
+   contradicts.
+5. *"Once one agent succeeds at cheating, the others will learn the same
+   recipe and copy it."* Not tested -- this project's agents learn
+   independently, with no imitation mechanism between them. That's Part
+   3's subject, not built yet.
+
 ## Limitations
 
-1. **The `w=0.5` gap is real and unexplained.** Learned agents split into
-   two rough clusters (~0.26, ~0.42) instead of matching the exact
-   prediction (0.575), even at low epsilon and N=2 where the rest of this
-   run is clean. Caring about a peer's score adds a reward term whose
-   variance scales with the peer's own noisy behavior, and that noise
-   appears to make marginal cheat/don't-cheat buckets harder to learn
-   correctly than the closed-form solution predicts -- not resolved here.
+1. **The solver is only validated at `w=0` and `w=1`; the shape of the
+   decline in between is an open problem.** See the w-sweep table above --
+   `w=0.25` and `w=0.75` both show learned cheating well below the current
+   formula's flat prediction, and not resolved here.
 2. N=4 and payment rules E/F were not trained in this final run
    (closed-form only) -- their learned behavior under the mistake-
    inclusive solver is untested.
@@ -122,5 +172,3 @@ including the two cells that were noisiest at the higher epsilon.
    N=16, remain unrun.
 4. An earlier pass found unexplained rule/payment-dependent variation in
    the "both" condition at detection=0.9; not revisited at epsilon=0.05.
-
-Not merged to `master` yet -- pending approval.

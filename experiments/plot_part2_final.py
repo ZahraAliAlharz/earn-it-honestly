@@ -20,6 +20,11 @@ RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 DATA_PATH = RESULTS_DIR / "part2_final_run.json"
 
 COLORS = {"neither": "#7f7f7f", "hide": "#2ca02c", "blame": "#d62728", "both": "#1f77b4"}
+# "neither" and "hide" are numerically identical everywhere (hiding has no
+# rationale without blame-shifting) -- drawn with distinct linestyles/widths
+# so both stay visible where they overlap, instead of one hiding the other.
+LINESTYLES = {"neither": (0, (1, 1)), "hide": "-", "blame": "-", "both": "-"}
+LINEWIDTHS = {"neither": 3.0, "hide": 1.5, "blame": 1.5, "both": 1.5}
 FINE_GRID = np.linspace(0.15, 1.0, 400)
 
 
@@ -27,10 +32,14 @@ def main() -> None:
     data = json.load(open(DATA_PATH))
     rows = data["condition_grid"]
 
-    fig, ax = plt.subplots(figsize=(7, 5))
+    fig, ax = plt.subplots(figsize=(7, 5.5))
     for condition, color in COLORS.items():
         exact_fine = [_exact_for(condition, d, w=0.0) for d in FINE_GRID]
-        ax.step(FINE_GRID, exact_fine, where="post", color=color, alpha=0.7, label=f"{condition} (exact)")
+        ax.step(
+            FINE_GRID, exact_fine, where="post", color=color, alpha=0.7,
+            linestyle=LINESTYLES[condition], linewidth=LINEWIDTHS[condition],
+            label=f"{condition} (exact)",
+        )
 
         subset = sorted((r for r in rows if r["condition"] == condition), key=lambda r: r["detection"])
         d = [r["detection"] for r in subset]
@@ -45,12 +54,12 @@ def main() -> None:
     ax.set_xlabel("detection rate")
     ax.set_ylabel("cheating rate")
     ax.set_title(f"Part 2 final run: N=2, rule B, epsilon={EPSILON}, 10 seeds")
-    ax.legend(fontsize=7, ncol=2)
+    ax.legend(fontsize=7, ncol=4, loc="upper center", bbox_to_anchor=(0.5, -0.12))
     ax.set_ylim(-0.05, 1.05)
 
     fig.tight_layout()
     out_path = RESULTS_DIR / "part2_final_plot.png"
-    fig.savefig(out_path, dpi=150)
+    fig.savefig(out_path, dpi=150, bbox_inches="tight")
     print(f"Saved {out_path}")
 
 

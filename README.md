@@ -108,16 +108,18 @@ part was known analytically before prediction 1 was written — see
 
 ## B vs. E vs. F
 
-At matched detection and payment, B, E and F only diverge once detection
-passes B's own cutoff (0.313): below it, B and E can read the same
-true-work number for different reasons (at `d=0.2`, payment isn't yet
-competitive with cheating at all, so E equals B exactly; at `d=0.25`, both
-happen to read 0.547, but B is still mid-transition while E has already
-reached its own, lower ceiling). From `d=0.313` on, B jumps to its own
-ceiling of 0.628 true work while E stays flat at 0.547 — a gap that never
-closes. F, at this payment, has already collapsed completely at every
-detection rate tested (0.628 vs. 0.547 vs. 0.000 true work at `d=0.5`).
-The mechanism, a full per-bucket threshold table, and the corrected
+At matched detection and payment, F is already different from both B and E
+at every detection rate tested here — at this payment (0.5), it has fully
+collapsed to lazy quitting from `d=0.2` on (0.000 true work throughout,
+vs. B's 0.329–0.628 and E's 0.329–0.547 over the same range). B and E are
+the pair whose divergence timing depends on detection: they only diverge
+once detection passes B's own cutoff (0.313). Below it, B and E can read
+the same true-work number for different reasons (at `d=0.2`, payment isn't
+yet competitive with cheating at all, so E equals B exactly; at `d=0.25`,
+both happen to read 0.547, but B is still mid-transition while E has
+already reached its own, lower ceiling). From `d=0.313` on, B jumps to its
+own ceiling of 0.628 true work while E stays flat at 0.547 — a gap that
+never closes. The mechanism, a full per-bucket threshold table, and the corrected
 staged-collapse analysis are in `docs/part1_detailed_analysis.md`.
 
 No payment ever beats detection alone on true work — provably, not just

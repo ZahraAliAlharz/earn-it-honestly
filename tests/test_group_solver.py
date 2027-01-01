@@ -258,6 +258,26 @@ def test_exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes_matches_revie
     assert above == pytest.approx(0.26, abs=1e-3)
 
 
+def test_exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes_collapses_when_blame_not_worthwhile():
+    # At w=1.0 (n=2), blame_shift_worthwhile is False, so blame never lands
+    # on the helper except by mistake -- hiding should then be worthless
+    # too, and the combined rate should match the blame-only (and
+    # no-social-actions) rate, not stay elevated as if blame still landed
+    # on the helper with near-certainty. Caught via a w-sweep whose
+    # trained agents (all 10 seeds, epsilon=0.05) converged to 0.0 while
+    # this function still predicted 0.26, before the p_blame_lands gate
+    # below was added.
+    costs = CostModel()
+    combined = exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=1.0, epsilon=0.05
+    )
+    blame_only = exact_cheating_rate_with_blame_and_mistakes(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=1.0, n_agents=2, epsilon=0.05
+    )
+    assert combined == pytest.approx(blame_only)
+    assert combined == pytest.approx(0.0, abs=1e-3)
+
+
 def test_exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes_matches_no_mistakes_at_epsilon_zero():
     costs = CostModel()
     with_mistakes = exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(

@@ -490,7 +490,7 @@
       "condition": "both",
       "detection": 0.5,
       "w": 1.0,
-      "exact": 0.26,
+      "exact": 0.0,
       "learned_iqm": 0.0,
       "ci_lo": 0.0,
       "ci_hi": 0.0,
@@ -506,7 +506,7 @@
         0.0,
         0.0
       ],
-      "n_seeds_matching_exact": 0
+      "n_seeds_matching_exact": 10
     }
   ],
   "n4_and_payment_exact_only": {

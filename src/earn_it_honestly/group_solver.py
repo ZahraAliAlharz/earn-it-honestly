@@ -413,13 +413,19 @@ def exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(
 ) -> float:
     """As exact_cheating_rate_with_hiding_and_blame_n2, but mistake-inclusive
     throughout: the cheater's effective penalty uses
-    effective_catch_penalty_with_mistakes, and its effective detection rate
-    is a mixture over the helper's own persistent epsilon-exploration --
-    P(help_cheat) = (1-epsilon) + epsilon/3 if hiding is the helper's best
-    option, else epsilon/3 -- rather than the deterministic hide/don't-hide
-    split the no-mistakes version uses."""
+    effective_catch_penalty_with_mistakes, P(blame lands on the helper) is
+    1-epsilon/2 if shifting is actually the cheater's best option and
+    epsilon/2 if not (blame then only lands by mistake), and the helper's
+    own effective detection rate is a mixture over its persistent
+    epsilon-exploration -- P(help_cheat) = (1-epsilon) + epsilon/3 if
+    hiding is the helper's best option, else epsilon/3 -- rather than the
+    deterministic hide/don't-hide split the no-mistakes version uses."""
     penalty = effective_catch_penalty_with_mistakes(catch_penalty, blame_cost, w, 2, epsilon)
-    p_blame_lands = 1 - epsilon / 2
+    p_blame_lands = (
+        1 - epsilon / 2
+        if blame_shift_worthwhile(catch_penalty, blame_cost, w, n_agents=2)
+        else epsilon / 2
+    )
     v_none, _, v_help_cheat = _help_option_values_n2(
         detection_rate, catch_penalty, costs.work_cost, hide_effectiveness, p_blame_lands
     )

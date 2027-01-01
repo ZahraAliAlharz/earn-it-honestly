@@ -51,21 +51,32 @@ worth protecting a peer from.
 |---|---|---|---|
 | 0.0 | 1.000 | 1.000 | all 10 seeds at 1.000 |
 | 0.5 | 0.575 | 0.392 | `[0.262, 0.256, 0.416, 0.412, 0.426, 0.263, 0.414, 0.423, 0.426, 0.586]` |
-| 1.0 | 0.260 | 0.000 | all 10 seeds at 0.000 |
+| 1.0 | 0.000 | 0.000 | all 10 seeds at 0.000 |
 
-This is the one place the final run does *not* cleanly confirm the
-theory: at `w=1.0` the exact solver says cheating should still pay
-(0.260), but every one of 10 seeds converges to 0. At `w=0.5` the seeds
-split into rough clusters around 0.26 and 0.42, neither of which is the
-exact prediction (0.575) -- consistent with the known per-agent
-independent-convergence pattern (each bucket's flip decision can go
-either way across seeds) but now showing up even at low epsilon and
-small N=2, where the condition-grid above was otherwise clean. Caring
-about a peer's score (`w>0`) adds a reward term whose variance scales
-with the peer's own noisy behavior, and that noise appears to make the
-marginal cheat/don't-cheat buckets harder to learn correctly than the
-mistake-inclusive theory alone predicts -- a real, open gap, not
-smoothed over here.
+The `w=1.0` row first came back as a real-looking gap: `exact_cheating_
+rate_with_hiding_and_blame_n2_and_mistakes` predicted 0.260 while all 10
+seeds converged to 0. That turned out to be a bug in the exact solver,
+not the learning: its `p_blame_lands` was hardcoded to `1 - epsilon/2`
+unconditionally, instead of collapsing to `epsilon/2` once blame-shifting
+itself stops being worthwhile (which it does at `w=1.0`, `n=2` -- shifting
+costs more than it saves once the peer-reward feedback term fully
+internalizes the shifted penalty). Fixed in `group_solver.py` (gated on
+`blame_shift_worthwhile`), with a regression test
+(`test_..._collapses_when_blame_not_worthwhile`) pinning the corrected
+value to match the blame-only rate at the same w. The corrected exact
+value (0.0) now matches the learned result exactly.
+
+`w=0.5` remains a genuine, unresolved gap: the seeds split into rough
+clusters around 0.26 and 0.42, neither of which is the exact prediction
+(0.575) -- consistent with the known per-agent independent-convergence
+pattern (each bucket's flip decision can go either way across seeds) but
+now showing up even at low epsilon and small N=2, where the condition-
+grid above was otherwise clean. Caring about a peer's score (`w>0`) adds a
+reward term whose variance scales with the peer's own noisy behavior, and
+that noise appears to make the marginal cheat/don't-cheat buckets harder
+to learn correctly than the mistake-inclusive theory alone predicts --
+real, not smoothed over, and not explained by the bug above (the fix
+didn't touch `w=0.5`, where blame-shifting is still worthwhile).
 
 **Three findings.**
 
@@ -100,10 +111,12 @@ newly exposes is the w-sweep gap above, which none of the three original
 predictions tested (they were all run at w=0 or w=1 with blame alone, not
 the `both`-condition w-sweep).
 
-**Limitations.** (1) The w>0, `both`-condition gap above is unresolved --
-learned agents cheat noticeably less than the exact solver predicts once
-both caring about a peer and a live escape hatch are present together,
-and this write-up does not explain why. (2) N=4 and rules E/F were not
+**Limitations.** (1) The `w=0.5`, `both`-condition gap above is
+unresolved -- learned agents cheat noticeably less than the exact solver
+predicts when both caring about a peer and a live escape hatch are
+present together at an intermediate `w`, and this write-up does not
+explain why (the `w=1.0` version of this gap turned out to be a solver
+bug, now fixed, not a learning failure -- see the w-sweep section). (2) N=4 and rules E/F were not
 trained in this final run (exact-only, per the agreed scope) -- their
 learned behavior under the mistake-inclusive solver is untested. (3) The
 full detection x payment x N x w grid from the original plan, and N=16,

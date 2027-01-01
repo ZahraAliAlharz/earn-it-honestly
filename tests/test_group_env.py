@@ -199,6 +199,39 @@ def test_sum_aggregation_scales_peer_term_with_group_size():
     assert peer_term_sum == pytest.approx(peer_term_mean * 3, rel=1e-6)
 
 
+def test_blame_lands_on_peer_false_means_penalty_vanishes():
+    from earn_it_honestly.group_env import HelpChoice
+
+    class CheatAndShift:
+        def act_own(self, hint):
+            return Action.CHEAT
+
+        def act_help(self, hint, peer_action):
+            return HelpChoice.NONE
+
+        def act_blame_shift(self):
+            return True
+
+    rng = random.Random(3)
+    params = GroupParams(
+        n_agents=2,
+        rule="B",
+        rule_params=RuleParams(detection_rate=1.0, catch_penalty=2.0),
+        w=0.0,
+        blame_cost=0.1,
+        enable_hiding=False,
+        enable_blame_shift=True,
+        blame_lands_on_peer=False,
+    )
+    policies = [CheatAndShift(), CheatAndShift()]
+    outcome = run_round(params, COSTS, policies, rng)
+    assert outcome.blame_deciders == [0, 1]
+    for r in outcome.results:
+        assert r.shifted_blame
+        assert r.blame_target is None
+        assert r.blamed_by_peers == 0  # nobody pays it when blame_lands_on_peer is False
+
+
 def test_update_policies_runs_without_error():
     rng = random.Random(4)
     policies = [GroupAgent(seed=i) for i in range(2)]

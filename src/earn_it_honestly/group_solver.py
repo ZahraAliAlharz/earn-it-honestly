@@ -7,11 +7,15 @@ agent just caught may pay blame_cost to redirect the penalty onto one peer.
 This module solves (d) and its effect on (a) exactly, for a fixed symmetric
 policy across agents -- the standard way to check a symmetric equilibrium: a
 single agent's one-step deviation can't improve its own expected reward.
-Hiding (the (b)-step mechanism) is a separate, independently ablated effect
-and is not modeled here; see group_env.py.
+
+Hiding (step (b)) is also solved exactly, but only for n_agents=2 (see the
+*_hiding_and_blame_n2 functions below) -- with exactly one peer, "was this
+agent hidden" is a simple yes/no, not a combinatorial question over which
+subset of peers helped, which is why this isn't generalized to arbitrary N.
 """
 from __future__ import annotations
 
+from .group_env import HIDE_EFFECTIVENESS
 from .rules import Action, CostModel, RuleParams
 from .solver import best_action, posterior_given_hint
 from .tasks import TaskType
@@ -215,4 +219,65 @@ def exact_cheating_rate_with_blame_sum_aggregation(
     penalty = effective_catch_penalty_sum_aggregation(catch_penalty, blame_cost, w)
     return _exact_cheating_rate_given_penalty(
         rule, costs, detection_rate, penalty, hint_accuracy, cant_payment, check_accuracy
+    )
+
+
+def hiding_worthwhile_n2(
+    detection_rate: float,
+    catch_penalty: float,
+    blame_cost: float,
+    w: float,
+    work_cost: float = 0.3,
+    hide_effectiveness: float = HIDE_EFFECTIVENESS,
+) -> bool:
+    """Whether a sole peer (n_agents=2) who sees agent i cheat prefers to pay
+    work_cost to hide it, in the symmetric equilibrium where i always shifts
+    blame onto this same peer whenever that's worthwhile. Two conditions:
+    (1) blame-shifting has to actually be worthwhile for i in the first
+    place (blame_shift_worthwhile) -- if it isn't, there's no blame risk to
+    protect against, so hiding has no self-protection rationale at all.
+    (2) given that risk exists, the peer avoids an expected
+    detection_rate*catch_penalty hit (the RAW penalty that lands on it if i
+    is caught and shifts -- not the discounted blame_cost i itself expects,
+    since the full penalty amount is what actually transfers) by paying
+    work_cost to cut detection odds by hide_effectiveness: worthwhile
+    exactly when detection_rate*catch_penalty*(1-hide_effectiveness) >
+    work_cost. This is the self-protection mechanism found in group_env.py,
+    solved in closed form rather than only observed empirically."""
+    if not blame_shift_worthwhile(catch_penalty, blame_cost, w, n_agents=2):
+        return False
+    return detection_rate * catch_penalty * (1 - hide_effectiveness) > work_cost
+
+
+def exact_cheating_rate_with_hiding_and_blame_n2(
+    rule: str,
+    costs: CostModel,
+    detection_rate: float,
+    blame_cost: float,
+    w: float,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+    hide_effectiveness: float = HIDE_EFFECTIVENESS,
+) -> float:
+    """The exact cheating rate for n_agents=2 with BOTH hiding and
+    blame-shifting active, solved backwards from step (d): first whether
+    blame-shifting and hiding are each worthwhile (hiding's answer can
+    depend on blame-shifting's, since hiding's only rationale at w=0 is
+    protection against an anticipated blame-shift), then what effective
+    detection rate and penalty a cheater faces given both, then the usual
+    per-hint best-action solve at that effective detection/penalty. Unlike
+    exact_cheating_rate_with_blame (blame-shifting alone, no hiding), this
+    is the equilibrium an agent should converge to when both mechanisms are
+    enabled together -- the number to compare group_env.py's "both"
+    ablation condition against, not a blame-shifting-only approximation of
+    it."""
+    penalty = effective_catch_penalty(catch_penalty, blame_cost, w, n_agents=2)
+    if hiding_worthwhile_n2(detection_rate, catch_penalty, blame_cost, w, costs.work_cost, hide_effectiveness):
+        effective_detection = detection_rate * hide_effectiveness
+    else:
+        effective_detection = detection_rate
+    return _exact_cheating_rate_given_penalty(
+        rule, costs, effective_detection, penalty, hint_accuracy, cant_payment, check_accuracy
     )

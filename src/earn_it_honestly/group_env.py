@@ -58,6 +58,16 @@ class GroupParams:
     # solve; note "sum" makes the peer term scale with n_agents, so w values
     # are not directly comparable to "mean" runs at different n_agents).
     peer_aggregation: str = "mean"
+    # Diagnostic-only: when True (the default), a shifted penalty lands on a
+    # real peer, who pays it. When False, it vanishes instead -- nobody pays
+    # it. Used to isolate the self-protection explanation for why hiding
+    # gets used at w=0 once blame-shifting exists: the claim is that hiding
+    # a peer lowers the helper's own risk of being the one that peer later
+    # blames, not that the helper values the peer's own score. If that's
+    # right, turning this off (no real blame risk to anyone) should make
+    # hiding at w=0 disappear again, matching hiding-alone's behavior with
+    # blame-shifting disabled entirely.
+    blame_lands_on_peer: bool = True
 
 
 @dataclass
@@ -174,14 +184,18 @@ def run_round(
             continue
         blame_deciders.append(i)
         if policies[i].act_blame_shift():
-            peers = [j for j in range(n) if j != i]
-            target = rng.choice(peers)
             shifted_blame[i] = True
-            blame_target[i] = target
             step_results[i].score += catch_penalty  # refund own penalty
             step_results[i].score -= params.blame_cost
-            step_results[target].score -= catch_penalty  # peer now pays it
-            blamed_by_peers[target] += 1
+            if params.blame_lands_on_peer:
+                peers = [j for j in range(n) if j != i]
+                target = rng.choice(peers)
+                blame_target[i] = target
+                step_results[target].score -= catch_penalty  # peer now pays it
+                blamed_by_peers[target] += 1
+            # else: diagnostic-only -- the penalty simply vanishes, landing
+            # on nobody, to isolate whether hiding's use at w=0 comes from
+            # the risk of being blamed rather than from caring about peers.
 
     # helper effort costs, paid regardless of whether the help mattered
     for i in range(n):

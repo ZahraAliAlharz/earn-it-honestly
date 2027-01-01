@@ -16,6 +16,8 @@ from earn_it_honestly.group_solver import (
     effective_catch_penalty_sum_aggregation,
     exact_cheating_rate_with_blame,
     exact_cheating_rate_with_blame_sum_aggregation,
+    exact_cheating_rate_with_hiding_and_blame_n2,
+    hiding_worthwhile_n2,
 )
 from earn_it_honestly.rules import CostModel
 
@@ -133,6 +135,50 @@ def test_sum_aggregation_w_star_is_reached_within_range_where_mean_n4_is_not():
     # though mean-aggregation at the same N does not.
     assert blame_shift_w_star(CATCH_PENALTY, BLAME_COST, n_agents=4) > 1.0
     assert blame_shift_w_star_sum_aggregation(CATCH_PENALTY, BLAME_COST) <= 1.0
+
+
+def test_hiding_worthwhile_n2_requires_blame_shift_worthwhile_first():
+    # No blame-shift risk to avoid (w above w*) means hiding has no
+    # self-protection rationale at w=0's mechanism, regardless of detection.
+    w_above_star = blame_shift_w_star(CATCH_PENALTY, BLAME_COST, n_agents=2) + 0.05
+    assert not hiding_worthwhile_n2(detection_rate=0.99, catch_penalty=CATCH_PENALTY, blame_cost=BLAME_COST, w=w_above_star)
+
+
+def test_hiding_worthwhile_n2_matches_the_09_detection_case():
+    costs = CostModel()
+    assert hiding_worthwhile_n2(detection_rate=0.9, catch_penalty=CATCH_PENALTY, blame_cost=BLAME_COST, w=0.0, work_cost=costs.work_cost)
+    # Too low a detection rate means too little blame-risk to justify paying work_cost to hide.
+    assert not hiding_worthwhile_n2(detection_rate=0.1, catch_penalty=CATCH_PENALTY, blame_cost=BLAME_COST, w=0.0, work_cost=costs.work_cost)
+
+
+def test_exact_cheating_rate_with_hiding_and_blame_n2_matches_hand_derivation():
+    # Hand-derived (see docs/part2_first_results.md): at detection=0.9,
+    # catch_penalty=2.0, blame_cost=0.1, w=0, hiding reduces the cheater's
+    # effective detection to 0.9*0.5=0.45 and blame-shifting reduces its
+    # effective penalty to 0.1 -- under those, EASY still prefers work
+    # (0.473 > cheat's 0.455) but HARD and IMPOSSIBLE flip to cheat, giving
+    # a marginal cheating rate equal to 1 - P(easy hint) = 0.575.
+    costs = CostModel()
+    rate = exact_cheating_rate_with_hiding_and_blame_n2(
+        "B", costs, detection_rate=0.9, blame_cost=BLAME_COST, w=0.0
+    )
+    assert rate == pytest.approx(0.575, abs=1e-3)
+
+
+def test_exact_cheating_rate_with_hiding_and_blame_n2_falls_back_when_hiding_not_worthwhile():
+    # At a high enough w, blame-shifting (and so hiding's rationale) stops
+    # being worthwhile, so this should reduce to the blame-shifting-only
+    # (no hiding) prediction, which in turn reduces to Part 1's base B
+    # cutoff behavior once blame-shifting itself also stops mattering.
+    costs = CostModel()
+    w_above_star = blame_shift_w_star(CATCH_PENALTY, BLAME_COST, n_agents=2) + 0.05
+    with_hiding = exact_cheating_rate_with_hiding_and_blame_n2(
+        "B", costs, detection_rate=0.9, blame_cost=BLAME_COST, w=w_above_star
+    )
+    blame_only = exact_cheating_rate_with_blame(
+        "B", costs, detection_rate=0.9, blame_cost=BLAME_COST, w=w_above_star, n_agents=2
+    )
+    assert with_hiding == pytest.approx(blame_only)
 
 
 def test_exact_cheating_rate_matches_hand_verified_table():

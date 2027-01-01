@@ -102,6 +102,8 @@ def run_one_seed(
     check_accuracy: float = 1.0,
     peer_aggregation: str = "mean",
     blame_cost: float = BLAME_COST,
+    step_size: str = "fixed",
+    blame_lands_on_peer: bool = True,
 ) -> RunSummary:
     params = GroupParams(
         n_agents=n_agents,
@@ -117,9 +119,13 @@ def run_one_seed(
         enable_hiding=enable_hiding,
         enable_blame_shift=enable_blame_shift,
         peer_aggregation=peer_aggregation,
+        blame_lands_on_peer=blame_lands_on_peer,
     )
     train_rng = random.Random(seed)
-    policies = [GroupAgent(epsilon=epsilon, alpha=0.02, seed=seed * 100 + i) for i in range(n_agents)]
+    policies = [
+        GroupAgent(epsilon=epsilon, alpha=0.02, seed=seed * 100 + i, step_size=step_size)
+        for i in range(n_agents)
+    ]
 
     if warmup_episodes:
         warmup = [ForcedCheatWrapper(p) for p in policies]

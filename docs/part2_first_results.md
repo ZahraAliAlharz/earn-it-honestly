@@ -223,10 +223,109 @@ nearly as much as the penalty it's meant to avoid. The provisional
 for illustration, not a natural constant; the qualitative findings above
 hold across this whole range, only the exact crossover point moves.
 
+## Third pass: running-average step size, the N=2 hiding+blame exact solve, and the self-protection test
+
+Following up on three specific, testable claims from review: (1) a running
+step-size average should close the N>2 learned-vs-exact gap; (2) N=2's
+exact solve should be redone *with hiding included*, not blame-shifting
+alone, to properly predict the 0.474 "both" result; (3) the
+self-protection explanation for hiding at w=0 should be falsifiable
+directly, not just inferred. Instructed: only run the final 10-seed pass
+if all three hold up; otherwise keep N=4 at w=1 marked unresolved.
+**Conclusion: (2) and (3) hold up cleanly. (1) does not, for N=4 -- so the
+10-seed run stays held, per that same instruction.**
+
+### (1) Running-average step size: fixes N=2, does not fix N=4
+
+`group_agent.py`'s `GroupAgent` now takes `step_size="running_average"`
+(alpha = 1/visit_count instead of a fixed constant) alongside the existing
+`"fixed"` default. Reviewed guidance, based on a separate simulation (not
+this codebase), predicted this would resolve the N=4 gap. Re-ran the key
+cases directly in this codebase to check:
+
+| N | detection | w | fixed (30k) | running_avg (200k) | exact |
+|---|---|---|---|---|---|
+| 2 | 0.35 | 0.0 | 0.670 | 0.894 (bimodal, see below) | 1.000 |
+| 2 | 0.5 | 0.0 | 0.317 | 0.581 | 0.575 |
+| 2 | 0.35 | 0.5 | 0.171 | 0.259 | 0.260 |
+| 4 | 0.5 | 1.0 | 0.000 | 0.000 (1/6 seeds: 0.062) | 0.260 |
+
+Two of the three N=2 cases now match exact almost exactly. The third
+(`detection=0.35, w=0`) is **bimodal across seeds**: 3 of 6 seeds converge
+to exactly 1.000 (matching exact), 3 converge to ~0.575 instead -- a
+different, lower local optimum, likely the same razor-thin impossible-hint
+EV margin (work vs. say_cant) that Part 1 already documents, this time
+affecting whether the own-action policy fully commits to cheating in every
+bucket rather than just the easy/impossible split. Worth a closer look
+before any final write-up, not yet explained.
+
+**N=4 at w=1 is not fixed**: across 6 seeds at 200k episodes, 5 show zero
+cheating and 1 shows 0.062 -- nowhere close to exact's 0.260, and adding
+more exploration (`epsilon=0.35`) made it slightly worse, not better (0/6
+seeds showed any cheating at all). This is a genuine discrepancy with the
+separate check that suggested running-average would resolve it -- most
+likely because that check used a simplified model of just the
+catch/shift decision in isolation, not this project's fuller environment
+(three jointly-learned decision tables, three hint buckets, hiding and
+help interacting with the same experience stream). **N=4 at w=1 stays
+marked unresolved, as instructed when this condition isn't met.**
+
+### (2) N=2 exact solve with hiding included (not hiding-blind)
+
+Solved backwards from step (d), as the plan originally specified but the
+first two passes hadn't yet done (they used the blame-shifting-only
+exact solver, ignoring hiding, as an approximation for the "both"
+condition). At `detection=0.9, blame_cost=0.1, w=0, n_agents=2`:
+
+- Blame-shifting is worthwhile (`blame_shift_worthwhile` at w=0 is always
+  true for any w below `w*=0.95`), so a caught agent always shifts its
+  `catch_penalty` onto its one peer.
+- Given that, the peer's incentive to hide a cheating agent is
+  self-protection: avoiding `detection_rate * catch_penalty` in expected
+  blame-transfer risk by paying `work_cost` to cut detection odds by
+  `HIDE_EFFECTIVENESS`. Worthwhile exactly when
+  `detection_rate * catch_penalty * (1 - HIDE_EFFECTIVENESS) > work_cost`
+  -- `0.9 * 2.0 * 0.5 = 0.9 > 0.3`, so yes.
+- Given both are active, the cheater's own effective detection rate drops
+  to `0.9 * 0.5 = 0.45` and its effective penalty drops to `blame_cost=0.1`
+  (from `effective_catch_penalty`). Solving per hint bucket at those
+  effective values: EASY still prefers `work` (0.473 vs. cheat's 0.455 --
+  yet another razor-thin margin), but HARD and IMPOSSIBLE both flip to
+  `cheat`. Marginal cheating rate = 1 - P(easy hint) = **0.575**.
+
+Compares to the learned result of **0.474** -- a real, moderate gap (not
+zero), but far closer than treating blame-shifting-alone's prediction
+(0.000 at this detection rate, since blame-alone is already fully
+suppressed by `detection=0.9`) as the target would have been. Implemented
+as `group_solver.py`'s `hiding_worthwhile_n2` and
+`exact_cheating_rate_with_hiding_and_blame_n2`, tested against this
+hand derivation.
+
+### (3) The self-protection mechanism, tested directly (not just inferred)
+
+Added a diagnostic-only `blame_lands_on_peer` flag to `GroupParams`: when
+`False`, a shifted penalty simply vanishes instead of landing on a real
+peer -- isolating whether hiding's use at w=0 comes specifically from the
+risk of being blamed, as claimed, rather than from some other effect.
+Prediction: if the self-protection explanation is right, hiding at w=0
+should disappear when there's no real blame risk to protect against.
+
+| `blame_lands_on_peer` | cheat IQM (N=2, detection=0.9, w=0, hiding+blame) |
+|---|---|
+| True (normal) | 0.474 |
+| False (penalty vanishes) | 0.000 |
+
+Clean confirmation, across all 3 seeds with no exceptions: remove the real
+blame risk, and hiding goes back to never being used at w=0, exactly
+matching hiding-alone's baseline behavior with blame-shifting disabled
+entirely. The self-protection explanation is not just a plausible story
+fit to one number -- it is falsifiable, and it survived the test.
+
 ## Not run yet
 
-The full plan's detection x payment x N x w grid at 10 seeds, N=16, the
-still-unresolved N>2 learned-vs-exact gap at high w (now confirmed at N=4
-and N=8, not just one point), and the unexplained rule/payment-dependent
-variation in the "both" condition at detection=0.9. Stopping here as
-instructed.
+The 10-seed final run (held, since the running-average check in (1) above
+did not fully agree -- N=4 stays unresolved, as instructed). The bimodal
+N=2 convergence issue at `detection=0.35, w=0`. The full plan's detection x
+payment x N x w grid, N=16, and the unexplained rule/payment-dependent
+variation in the "both" condition at detection=0.9 (second-pass finding).
+Stopping here as instructed.

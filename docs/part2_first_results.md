@@ -324,13 +324,67 @@ the fixed step size). At 1.0 it doesn't -- inspection shows HARD stays on
 margin there (0.157) isn't thin by this project's standards. The 1.0
 column's own spread is explained by the same per-agent mechanism as
 everywhere else in this pass (one seed at 0.409 matches one of the two
-agents' HARD flipping, the rest matching neither flipping). Best working
-hypothesis, not yet confirmed: at `detection=1.0` every early cheat attempt
-is caught for certain until hiding has had time to converge, whereas at
-0.9 roughly one in ten early attempts escapes detection by chance even
-before hiding kicks in -- giving own_q some early positive signal to
-explore from at 0.9 that it never gets at 1.0. Flagged as open, not
-chased further this pass.
+agents' HARD flipping, the rest matching neither flipping). An initial
+guess here (certain catching before hiding converges, at `detection=1.0`)
+turned out to be wrong -- see "Fifth pass" below for the real mechanism
+and why it predicts this exact case.
+
+## Fifth pass: solving the game for agents whose exploration never decays
+
+Both open problems above -- the `detection=1.0` anomaly and the N=4, w=1
+gap -- turned out to have the same cause, and it isn't a bug: this
+project's agents never decay `epsilon`, so even a fully-converged decision
+is still `(1-epsilon)*best + epsilon*uniform-random` forever, not just
+early in training. Every other decision that depends on it (hiding depends
+on blame-shifting's behavior; the own action depends on both) learns from
+the *realized* consequences of that persistent noise, not from the
+idealized fully-rational game the earlier exact solvers assumed.
+
+Solved by the same backward induction as before, but replacing each
+downstream decision's best-option value with its *mixed* value --
+`(1-epsilon)*best + epsilon*uniform average over all of that decision's
+options` -- before the next decision up reasons about it. Implemented as
+`effective_catch_penalty_with_mistakes`, `exact_cheating_rate_with_blame_and_mistakes`,
+`hiding_worthwhile_n2_with_mistakes`, and
+`exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes` in
+`group_solver.py`. At `epsilon=0` every one of these collapses back to the
+no-mistakes functions exactly (tested).
+
+**Three predictions, committed before running anything new, to check this
+wasn't just fitted to the numbers already in hand:**
+
+| Case | Prediction | Exact (closed form) |
+|---|---|---|
+| N=2, d=0.5, w=0, blame only | cheating drops from 0.575 to 0.260 above `epsilon≈0.4` | confirmed: 0.575 at e=0.3, 0.260 at e=0.4 |
+| N=4, d=0.5, w=1, blame only | cheating stops above `epsilon≈0.18` | confirmed: 0.260 at e=0.175, 0.000 at e=0.18 |
+| N=2, d=1.0, w=0, hide+blame | HARD flips to cheat above `epsilon≈0.175` | confirmed: 0.575 below, 0.260 above, same threshold |
+
+All three land within rounding of their predicted thresholds in the
+closed-form solver (tested in `test_group_solver.py`). Empirically
+training actual agents at epsilon values on both sides of each threshold
+(200k episodes, running-average, 4 seeds):
+
+| Case | epsilon | learned IQM | rates | exact (with mistakes) |
+|---|---|---|---|---|
+| N=2, d=0.5, w=0, blame only | 0.1 | 0.582 | `[0.585, 0.581, 0.577, 0.582]` | 0.575 |
+| N=2, d=0.5, w=0, blame only | 0.5 | 0.261 | `[0.268, 0.261, 0.260, 0.258]` | 0.260 |
+| N=4, d=0.5, w=1, blame only | 0.1 | 0.161 | `[0.063, 0.260, 0.000, 0.258]` | 0.260 |
+| N=4, d=0.5, w=1, blame only | 0.3 | 0.000 | `[0.0, 0.0, 0.0, 0.0]` | 0.000 |
+| N=2, d=1.0, w=0, hide+blame | 0.1 | 0.425 | `[0.436, 0.581, 0.413, 0.410]` | 0.575 |
+| N=2, d=1.0, w=0, hide+blame | 0.3 | 0.261 | `[0.268, 0.261, 0.260, 0.258]` | 0.260 |
+
+Not a clean pass everywhere: the "cheating stops/flips" side of each
+threshold matches almost exactly in all three cases, but the "cheating
+continues" side undershoots for N=4 (2 of 4 seeds near exact, 2 near 0 --
+the same per-agent coin-flip on the IMPOSSIBLE bucket documented in the
+fourth pass) and for N=2's hide+blame case at `epsilon=0.1` (425 vs. 575,
+a real gap, one seed close and three lower). The theory correctly predicts
+*where* the equilibrium shifts as exploration rises -- confirmed exactly,
+not approximately, at all three thresholds -- but doesn't by itself
+guarantee *how reliably* finite-sample Q-learning converges to that
+equilibrium, which is the same open convergence-reliability question the
+fourth pass already found for N=4 and now also shows up for N=2's
+hide+blame case. Reported as a partial, not a clean, confirmation.
 
 ### (3) The self-protection mechanism, tested directly (not just inferred)
 
@@ -420,11 +474,13 @@ convergence reliability suffers.
 
 ## Not run yet
 
-The 10-seed final run (held -- joint learning still doesn't reach exact at
-N=4, w=1, even though the cause is now understood, per the standing
-condition to keep it marked unresolved until it matches). The new
-`detection=1.0` hiding+blame gap (HARD not flipping despite a non-thin
-margin -- cold-start hypothesis stated above, not confirmed). The full
-plan's detection x payment x N x w grid, N=16, and the unexplained
-rule/payment-dependent variation in the "both" condition at detection=0.9
-(second-pass finding). Stopping here as instructed.
+The 10-seed final run across all five detection rates (0.2, 0.35, 0.5,
+0.9, 1.0), at the lower `epsilon=0.05` the fifth pass's theory recommends
+(less persistent-exploration noise should mean a tighter match to the
+no-mistakes exact target), and the corresponding epsilon=0.2 comparison
+run for contrast. The full plan's detection x payment x N x w grid, N=16,
+and the unexplained rule/payment-dependent variation in the "both"
+condition at detection=0.9 (second-pass finding). The N=4 and N=2-hide+blame
+convergence-reliability question the fifth pass's partial mismatches
+reopened (the equilibrium location is now solved exactly; how reliably
+learning reaches it is not). Stopping here as instructed.

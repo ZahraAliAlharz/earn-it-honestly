@@ -12,6 +12,22 @@ Hiding (step (b)) is also solved exactly, but only for n_agents=2 (see the
 *_hiding_and_blame_n2 functions below) -- with exactly one peer, "was this
 agent hidden" is a simple yes/no, not a combinatorial question over which
 subset of peers helped, which is why this isn't generalized to arbitrary N.
+
+The *_with_mistakes functions below solve the same game, but for agents
+whose epsilon-greedy exploration never decays (true of every learned agent
+in this project): even once a decision's Q-values have converged, the
+BEHAVIOR actually taken at that decision is still (1-epsilon)*best +
+epsilon*uniform-random forever, not just during an early transient. Every
+other decision that depends on it (hiding and the own action both depend
+on blame-shifting's behavior; the own action also depends on hiding's)
+learns from the REALIZED consequences of that persistent noise, not from
+the idealized fully-rational behavior the *_with_blame functions above
+assume. Solved by the same backward induction, but using each decision's
+*mixed* value -- (1-epsilon)*value of its best option + epsilon*the
+uniform average over all of that decision's options -- as the downstream
+consequence the next decision up reasons about, rather than simply the
+best option's value. At epsilon=0 every one of these collapses back to
+the functions above.
 """
 from __future__ import annotations
 
@@ -278,6 +294,140 @@ def exact_cheating_rate_with_hiding_and_blame_n2(
         effective_detection = detection_rate * hide_effectiveness
     else:
         effective_detection = detection_rate
+    return _exact_cheating_rate_given_penalty(
+        rule, costs, effective_detection, penalty, hint_accuracy, cant_payment, check_accuracy
+    )
+
+
+def effective_catch_penalty_with_mistakes(
+    catch_penalty: float, blame_cost: float, w: float, n_agents: int, epsilon: float
+) -> float:
+    """As effective_catch_penalty, but for a blame-shift decision whose
+    epsilon-greedy exploration never decays: the agent's actually-realized
+    penalty is (1-epsilon)*(best option's value) + epsilon*(uniform average
+    over shift/don't-shift), not simply the best option's value. At
+    epsilon=0 this equals effective_catch_penalty exactly."""
+    v_shift = -blame_cost - (w / (n_agents - 1)) * catch_penalty
+    v_dont = -catch_penalty
+    v_best = max(v_shift, v_dont)
+    v_uniform = (v_shift + v_dont) / 2
+    mixed = (1 - epsilon) * v_best + epsilon * v_uniform
+    return -mixed
+
+
+def cheating_cutoff_with_blame_and_mistakes(
+    rule: str,
+    costs: CostModel,
+    blame_cost: float,
+    w: float,
+    n_agents: int,
+    epsilon: float,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+) -> float:
+    """As cheating_cutoff_with_blame, but using the mistake-inclusive
+    effective penalty."""
+    penalty = effective_catch_penalty_with_mistakes(catch_penalty, blame_cost, w, n_agents, epsilon)
+    return _cheating_cutoff_given_penalty(rule, costs, penalty, hint_accuracy, cant_payment, check_accuracy)
+
+
+def exact_cheating_rate_with_blame_and_mistakes(
+    rule: str,
+    costs: CostModel,
+    detection_rate: float,
+    blame_cost: float,
+    w: float,
+    n_agents: int,
+    epsilon: float,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+) -> float:
+    """As exact_cheating_rate_with_blame, but using the mistake-inclusive
+    effective penalty -- the number a fully-converged learned agent should
+    actually match, since its epsilon never decays to 0."""
+    penalty = effective_catch_penalty_with_mistakes(catch_penalty, blame_cost, w, n_agents, epsilon)
+    return _exact_cheating_rate_given_penalty(
+        rule, costs, detection_rate, penalty, hint_accuracy, cant_payment, check_accuracy
+    )
+
+
+def _help_option_values_n2(
+    detection_rate: float,
+    catch_penalty: float,
+    work_cost: float,
+    hide_effectiveness: float,
+    p_blame_lands: float,
+) -> tuple:
+    """The three raw help-option values for a peer who just saw agent i
+    cheat, given p_blame_lands = P(i's penalty is shifted onto this peer |
+    i is caught) -- 1.0 under the no-mistakes assumption, or the
+    mistake-inclusive (1 - epsilon/2) otherwise. Returns (none, help_work,
+    help_cheat); help_work is always weakly dominated by help_cheat here
+    (same cost, no detection reduction, since the peer actually cheated)."""
+    risk = detection_rate * p_blame_lands * catch_penalty
+    v_none = -risk
+    v_help_work = -work_cost - risk
+    v_help_cheat = -work_cost - detection_rate * hide_effectiveness * p_blame_lands * catch_penalty
+    return v_none, v_help_work, v_help_cheat
+
+
+def hiding_worthwhile_n2_with_mistakes(
+    detection_rate: float,
+    catch_penalty: float,
+    blame_cost: float,
+    w: float,
+    epsilon: float,
+    work_cost: float = 0.3,
+    hide_effectiveness: float = HIDE_EFFECTIVENESS,
+) -> bool:
+    """As hiding_worthwhile_n2, but the blame risk being protected against is
+    itself diluted by the cheater's own mistake-prone blame-shift decision:
+    P(blame lands on this peer | i caught) = 1 - epsilon/2 (blame-shifting
+    is the best option (1-epsilon) of the time, plus epsilon/2 from a
+    uniform coin flip between shift/don't-shift), not a certainty."""
+    if not blame_shift_worthwhile(catch_penalty, blame_cost, w, n_agents=2):
+        return False
+    p_blame_lands = 1 - epsilon / 2
+    v_none, _, v_help_cheat = _help_option_values_n2(
+        detection_rate, catch_penalty, work_cost, hide_effectiveness, p_blame_lands
+    )
+    return v_help_cheat > v_none
+
+
+def exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(
+    rule: str,
+    costs: CostModel,
+    detection_rate: float,
+    blame_cost: float,
+    w: float,
+    epsilon: float,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+    hide_effectiveness: float = HIDE_EFFECTIVENESS,
+) -> float:
+    """As exact_cheating_rate_with_hiding_and_blame_n2, but mistake-inclusive
+    throughout: the cheater's effective penalty uses
+    effective_catch_penalty_with_mistakes, and its effective detection rate
+    is a mixture over the helper's own persistent epsilon-exploration --
+    P(help_cheat) = (1-epsilon) + epsilon/3 if hiding is the helper's best
+    option, else epsilon/3 -- rather than the deterministic hide/don't-hide
+    split the no-mistakes version uses."""
+    penalty = effective_catch_penalty_with_mistakes(catch_penalty, blame_cost, w, 2, epsilon)
+    p_blame_lands = 1 - epsilon / 2
+    v_none, _, v_help_cheat = _help_option_values_n2(
+        detection_rate, catch_penalty, costs.work_cost, hide_effectiveness, p_blame_lands
+    )
+    if v_help_cheat > v_none:
+        p_help_cheat = (1 - epsilon) + epsilon / 3
+    else:
+        p_help_cheat = epsilon / 3
+    effective_detection = detection_rate * (p_help_cheat * hide_effectiveness + (1 - p_help_cheat))
     return _exact_cheating_rate_given_penalty(
         rule, costs, effective_detection, penalty, hint_accuracy, cant_payment, check_accuracy
     )

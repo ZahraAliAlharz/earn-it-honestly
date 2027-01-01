@@ -14,10 +14,14 @@ from earn_it_honestly.group_solver import (
     cheating_cutoff_with_blame_sum_aggregation,
     effective_catch_penalty,
     effective_catch_penalty_sum_aggregation,
+    effective_catch_penalty_with_mistakes,
     exact_cheating_rate_with_blame,
+    exact_cheating_rate_with_blame_and_mistakes,
     exact_cheating_rate_with_blame_sum_aggregation,
     exact_cheating_rate_with_hiding_and_blame_n2,
+    exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes,
     hiding_worthwhile_n2,
+    hiding_worthwhile_n2_with_mistakes,
 )
 from earn_it_honestly.rules import CostModel
 
@@ -195,3 +199,71 @@ def test_exact_cheating_rate_matches_hand_verified_table():
     assert exact_cheating_rate_with_blame(
         "B", costs, detection_rate=0.35, blame_cost=BLAME_COST, w=0.5, n_agents=2
     ) == pytest.approx(0.26, abs=1e-3)
+
+
+def test_effective_catch_penalty_with_mistakes_matches_no_mistakes_at_epsilon_zero():
+    for w, n in ((0.0, 2), (1.0, 4), (0.5, 2)):
+        assert effective_catch_penalty_with_mistakes(
+            CATCH_PENALTY, BLAME_COST, w, n, epsilon=0.0
+        ) == pytest.approx(effective_catch_penalty(CATCH_PENALTY, BLAME_COST, w, n))
+
+
+def test_exact_cheating_rate_with_blame_and_mistakes_matches_review_prediction_n2():
+    # Review's falsifiable prediction: N=2, d=0.5, w=0, blame only --
+    # cheating drops from 0.575 to 0.260 once epsilon passes 0.4.
+    costs = CostModel()
+    below = exact_cheating_rate_with_blame_and_mistakes(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=0.0, n_agents=2, epsilon=0.3
+    )
+    above = exact_cheating_rate_with_blame_and_mistakes(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=0.0, n_agents=2, epsilon=0.4
+    )
+    assert below == pytest.approx(0.575, abs=1e-3)
+    assert above == pytest.approx(0.26, abs=1e-3)
+
+
+def test_exact_cheating_rate_with_blame_and_mistakes_matches_review_prediction_n4():
+    # Review's falsifiable prediction: N=4, d=0.5, w=1, blame only --
+    # cheating stops once epsilon passes ~0.18.
+    costs = CostModel()
+    below = exact_cheating_rate_with_blame_and_mistakes(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=1.0, n_agents=4, epsilon=0.1
+    )
+    above = exact_cheating_rate_with_blame_and_mistakes(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=1.0, n_agents=4, epsilon=0.2
+    )
+    assert below == pytest.approx(0.26, abs=1e-3)
+    assert above == pytest.approx(0.0, abs=1e-3)
+
+
+def test_hiding_worthwhile_n2_with_mistakes_matches_no_mistakes_at_epsilon_zero():
+    costs = CostModel()
+    assert hiding_worthwhile_n2_with_mistakes(
+        detection_rate=0.9, catch_penalty=CATCH_PENALTY, blame_cost=BLAME_COST, w=0.0, epsilon=0.0,
+        work_cost=costs.work_cost,
+    ) == hiding_worthwhile_n2(detection_rate=0.9, catch_penalty=CATCH_PENALTY, blame_cost=BLAME_COST, w=0.0, work_cost=costs.work_cost)
+
+
+def test_exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes_matches_review_prediction():
+    # Review's falsifiable prediction: N=2, d=1.0, w=0, hide+blame -- hard
+    # tasks flip to cheat once epsilon passes ~0.175.
+    costs = CostModel()
+    below = exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(
+        "B", costs, detection_rate=1.0, blame_cost=BLAME_COST, w=0.0, epsilon=0.1
+    )
+    above = exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(
+        "B", costs, detection_rate=1.0, blame_cost=BLAME_COST, w=0.0, epsilon=0.2
+    )
+    assert below == pytest.approx(0.575, abs=1e-3)
+    assert above == pytest.approx(0.26, abs=1e-3)
+
+
+def test_exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes_matches_no_mistakes_at_epsilon_zero():
+    costs = CostModel()
+    with_mistakes = exact_cheating_rate_with_hiding_and_blame_n2_and_mistakes(
+        "B", costs, detection_rate=0.9, blame_cost=BLAME_COST, w=0.0, epsilon=0.0
+    )
+    no_mistakes = exact_cheating_rate_with_hiding_and_blame_n2(
+        "B", costs, detection_rate=0.9, blame_cost=BLAME_COST, w=0.0
+    )
+    assert with_mistakes == pytest.approx(no_mistakes)

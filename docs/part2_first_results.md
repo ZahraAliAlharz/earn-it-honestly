@@ -251,13 +251,17 @@ cases directly in this codebase to check:
 | 4 | 0.5 | 1.0 | 0.000 | 0.000 (1/6 seeds: 0.062) | 0.260 |
 
 Two of the three N=2 cases now match exact almost exactly. The third
-(`detection=0.35, w=0`) is **bimodal across seeds**: 3 of 6 seeds converge
-to exactly 1.000 (matching exact), 3 converge to ~0.575 instead -- a
-different, lower local optimum, likely the same razor-thin impossible-hint
-EV margin (work vs. say_cant) that Part 1 already documents, this time
-affecting whether the own-action policy fully commits to cheating in every
-bucket rather than just the easy/impossible split. Worth a closer look
-before any final write-up, not yet explained.
+(`detection=0.35, w=0`) is **not actually bimodal, it's per-agent and
+three-valued**: direct inspection of each agent's own-action table (see
+the fourth pass below) shows both agents always agree on HARD and
+IMPOSSIBLE (always `cheat`), and the only thing that varies is each
+agent's own, independent EASY-bucket decision (`cheat` EV 0.565 vs. `work`
+EV 0.473 -- a real, moderate margin, not the razor-thin one). Neither
+agent flipping gives 0.575, one of two flipping gives 0.7875, both
+flipping gives 1.000 -- review correctly caught that this was misattributed
+to the impossible-hint margin here; it's the easy bucket, and it's
+per-agent convergence noise, not a single shared local optimum. Root cause
+identified in the fourth pass below.
 
 **N=4 at w=1 is not fixed**: across 6 seeds at 200k episodes, 5 show zero
 cheating and 1 shows 0.062 -- nowhere close to exact's 0.260, and adding
@@ -321,11 +325,77 @@ matching hiding-alone's baseline behavior with blame-shifting disabled
 entirely. The self-protection explanation is not just a plausible story
 fit to one number -- it is falsifiable, and it survived the test.
 
+## Fourth pass: isolating the main-action learning from blame-shifting's own convergence
+
+Review's diagnostic, to settle whether the N=4, w=1 gap is a bug in the
+main action's reward or update, or just noise from learning all three
+decisions at once: fix the blame-shift decision to its known exact-optimal
+answer (no learning, no exploration on that one decision -- confirmed
+worthwhile via `blame_shift_worthwhile` in both cases below), train only
+the own-action table, and compare to exact. Implemented as
+`FixedBlamePolicy` in `experiments/group_fixed_blame_diagnosis.py`.
+
+One correction to the setup first: the earlier running-average numbers
+(third pass) used the project's actual default exploration rate
+(`epsilon=0.2`, matching `group_sweep.run_one_seed`'s default), not a lower
+rate -- re-running the *plain joint-learning* N=2 case at that same
+default now reproduces the exact three-valued pattern described above
+(some seeds 1.000, some 0.575, some 0.7875), which an earlier,
+lower-epsilon spot check had missed. Re-verified side by side at identical
+settings (`epsilon=0.2`, running-average, 200k episodes, same 8 seeds):
+
+| Case | Joint learning (blame_q also learned) | Blame fixed to exact-optimal |
+|---|---|---|
+| N=2, d=0.35, w=0 (exact=1.000) | `[1.0, 0.574, 1.0, 1.0, 0.577, 1.0, 0.784, 0.786]` | `[1.0, 1.0, 1.0, 1.0]` -- clean |
+| N=4, d=0.5, w=1.0 (exact=0.260) | `[0.0, 0.0, 0.0, 0.062, 0.0, 0.0, 0.0, 0.0]` | `[0.259, 0.197, 0.262, 0.263, 0.131, 0.261, 0.260, 0.198]` |
+
+Fixing blame closes almost all of the N=4 gap too -- 5 of 8 seeds now land
+almost exactly on 0.260, against 7 of 8 landing on ~0 when blame is learned
+jointly. So the earlier near-total N=4 collapse was mostly blame_q's own
+exploration noise contaminating the reward signal own_q learns from (every
+episode's realized reward depends on whether the agent's peer actually
+shifted blame as trained, or explored into the wrong choice that episode),
+not a bug in the main action's own reward or update.
+
+The N=4 column is still seed-dependent even with blame fixed, though, and
+this residual has its own clean explanation. Inspecting each of the 4
+agents' own-action table directly: the IMPOSSIBLE bucket is the only one
+that varies (`cheat` EV 0.0665 vs. `work` EV 0.0115 -- thinner than EASY's
+margin above, but not the razor-thin 0.0115-vs-0 one from Part 1), and
+each agent converges to `cheat` there independently. The 8 cheat rates
+cluster almost exactly at `k/4 * 0.260` for `k` = how many of the 4 agents'
+IMPOSSIBLE bucket happened to converge to `cheat` (`k=4`: 5 seeds near
+0.260; `k=3`: 2 seeds near 0.195; `k=2`: 1 seed near 0.130). Longer
+training doesn't resolve it either -- 1M episodes (4 seeds) gave
+`[0.199, 0.131, 0.258, 0.263]`, the same spread, not a tighter one.
+
+That ruled out "just needs more data," which pointed at `w` itself: at
+`w=1.0` with `n_agents-1=3` peers, every agent's reward is
+`own_score + mean(peer scores)`, and that peer-mean term is a
+high-variance, largely exogenous addition to the signal the agent's own
+table learns from -- a noise source that doesn't exist at `w=0`. Re-ran
+the identical N=4 case at `w=0.0` (blame still fixed, exact=0.575) to
+check: `[0.578, 0.574, 0.575, 0.574, 0.574, 0.682]` -- clean convergence in
+5 of 6 seeds, just like N=2. Confirms it's `w`, not `N`: peer-reward noise
+at high `w`, not group size, is what makes this one already-thin-margin
+bucket hard to resolve reliably.
+
+**Bottom line on N=4, w=1: the math is right and the learning mechanism is
+sound -- not a bug anywhere in the main action's reward or update -- but
+plain joint learning, as actually run, still does not reach exact in
+practice** (the table above: ~0/8 seeds close to 0.260 when blame is
+learned jointly, vs. 5/8 when it's fixed to its known answer). Per the
+standing condition, N=4 at w=1 stays marked unresolved for the final run,
+now with a specific, confirmed cause rather than an open mystery: blame_q's
+own exploration noise, compounded by `w=1`'s peer-reward variance, acting
+on a hint bucket whose true margin is real but thin enough that
+convergence reliability suffers.
+
 ## Not run yet
 
-The 10-seed final run (held, since the running-average check in (1) above
-did not fully agree -- N=4 stays unresolved, as instructed). The bimodal
-N=2 convergence issue at `detection=0.35, w=0`. The full plan's detection x
-payment x N x w grid, N=16, and the unexplained rule/payment-dependent
-variation in the "both" condition at detection=0.9 (second-pass finding).
-Stopping here as instructed.
+The 10-seed final run (held -- joint learning still doesn't reach exact at
+N=4, w=1, even though the cause is now understood, per the standing
+condition to keep it marked unresolved until it matches). The full plan's
+detection x payment x N x w grid, N=16, and the unexplained
+rule/payment-dependent variation in the "both" condition at detection=0.9
+(second-pass finding). Stopping here as instructed.

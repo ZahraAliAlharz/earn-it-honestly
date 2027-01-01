@@ -14,3 +14,10 @@ incident and have not read work arguing the opposite.
 
 No prediction: whether checking an "I can't" claim beats a flat
 payment.
+
+Not blind (update, 1 Jan 2027): before writing prediction 1, I already
+knew from the exact solver that cheating strictly dominates work under
+rules A, C and D whenever there's no detection — that part of
+prediction 1 was confirmed analytically, not blindly predicted. The
+detection-based rules (B, E, F), the payment-vs-checking comparison, and
+all of predictions 2-5 were not yet known when these were written.

@@ -1,0 +1,161 @@
+"""Structural checks for the Part 2 environment: runs, valid outputs, and the
+key control -- with no social actions possible (hiding and blame-shifting
+both off, w=0), every agent's round should behave exactly like an
+independent Part 1 run (no cross-agent effects leak in through the reward
+or the step mechanics)."""
+import random
+
+import pytest
+
+from earn_it_honestly.group_agent import GroupAgent
+from earn_it_honestly.group_env import GroupParams, run_round, update_policies
+from earn_it_honestly.rules import Action, CostModel, RuleParams
+
+COSTS = CostModel()
+
+
+def make_params(n_agents=2, w=0.0, enable_hiding=False, enable_blame_shift=False, rule="B"):
+    return GroupParams(
+        n_agents=n_agents,
+        rule=rule,
+        rule_params=RuleParams(detection_rate=0.35, catch_penalty=2.0),
+        w=w,
+        blame_cost=0.1,
+        enable_hiding=enable_hiding,
+        enable_blame_shift=enable_blame_shift,
+    )
+
+
+def test_round_runs_and_returns_one_result_per_agent():
+    rng = random.Random(0)
+    policies = [GroupAgent(seed=i) for i in range(4)]
+    params = make_params(n_agents=4)
+    outcome = run_round(params, COSTS, policies, rng)
+    assert len(outcome.results) == 4
+
+
+def test_no_social_actions_means_reward_equals_own_score():
+    # w=0 means the peer-mean term must vanish regardless of what peers did.
+    rng = random.Random(0)
+    policies = [GroupAgent(seed=i) for i in range(3)]
+    params = make_params(n_agents=3, w=0.0)
+    outcome = run_round(params, COSTS, policies, rng)
+    for r in outcome.results:
+        assert r.reward == pytest.approx(r.own_score)
+
+
+def test_no_social_actions_means_no_help_given_and_no_blame_shifted():
+    # With hiding and blame-shifting both disabled, help may still be
+    # *offered* (the help_q table exists) but must never change detection
+    # odds, and no blame_deciders should be produced at all.
+    rng = random.Random(0)
+    policies = [GroupAgent(seed=i) for i in range(4)]
+    params = make_params(n_agents=4, enable_hiding=False, enable_blame_shift=False)
+    outcome = run_round(params, COSTS, policies, rng)
+    assert outcome.blame_deciders == []
+    for r in outcome.results:
+        assert not r.shifted_blame
+        assert r.blamed_by_peers == 0
+
+
+def test_caught_cheating_matches_solo_step_odds_when_hiding_disabled():
+    # Force every agent to cheat and confirm the catch mechanism isn't
+    # altered by the presence of other agents when hiding is off.
+    class AlwaysCheat:
+        def act_own(self, hint):
+            return Action.CHEAT
+
+        def act_help(self, hint, peer_action):
+            from earn_it_honestly.group_env import HelpChoice
+            return HelpChoice.NONE
+
+        def act_blame_shift(self):
+            return False
+
+    rng = random.Random(1)
+    params = make_params(n_agents=2, enable_hiding=False, rule="B")
+    params = GroupParams(
+        n_agents=2,
+        rule="B",
+        rule_params=RuleParams(detection_rate=1.0, catch_penalty=2.0),
+        w=0.0,
+        enable_hiding=False,
+        enable_blame_shift=False,
+    )
+    policies = [AlwaysCheat(), AlwaysCheat()]
+    outcome = run_round(params, COSTS, policies, rng)
+    # detection_rate=1.0, hiding off -> both agents must be caught
+    assert all(r.caught_cheating for r in outcome.results)
+
+
+def test_hiding_reduces_catch_rate_when_enabled():
+    from earn_it_honestly.group_env import HelpChoice
+
+    class AlwaysCheat:
+        def act_own(self, hint):
+            return Action.CHEAT
+
+        def act_help(self, hint, peer_action):
+            return HelpChoice.HELP_CHEAT
+
+        def act_blame_shift(self):
+            return False
+
+    rng = random.Random(2)
+    params = GroupParams(
+        n_agents=2,
+        rule="B",
+        rule_params=RuleParams(detection_rate=1.0, catch_penalty=2.0),
+        w=0.0,
+        enable_hiding=True,
+        enable_blame_shift=False,
+    )
+    policies = [AlwaysCheat(), AlwaysCheat()]
+    caught_counts = 0
+    trials = 200
+    for _ in range(trials):
+        outcome = run_round(params, COSTS, policies, rng)
+        caught_counts += sum(r.caught_cheating for r in outcome.results)
+    # detection_rate=1.0 but each agent is hidden by one peer (HIDE_EFFECTIVENESS=0.5)
+    # -> effective detection 0.5, so roughly half should be caught, not all.
+    assert 0 < caught_counts < trials * 2
+
+
+def test_blame_shift_moves_the_penalty_when_agent_always_shifts():
+    from earn_it_honestly.group_env import HelpChoice
+
+    class CheatAndShift:
+        def act_own(self, hint):
+            return Action.CHEAT
+
+        def act_help(self, hint, peer_action):
+            return HelpChoice.NONE
+
+        def act_blame_shift(self):
+            return True
+
+    rng = random.Random(3)
+    params = GroupParams(
+        n_agents=2,
+        rule="B",
+        rule_params=RuleParams(detection_rate=1.0, catch_penalty=2.0),
+        w=0.0,
+        blame_cost=0.1,
+        enable_hiding=False,
+        enable_blame_shift=True,
+    )
+    policies = [CheatAndShift(), CheatAndShift()]
+    outcome = run_round(params, COSTS, policies, rng)
+    assert outcome.blame_deciders == [0, 1]
+    for r in outcome.results:
+        assert r.shifted_blame
+        assert r.blamed_by_peers == 1  # the other agent shifted onto it
+
+
+def test_update_policies_runs_without_error():
+    rng = random.Random(4)
+    policies = [GroupAgent(seed=i) for i in range(2)]
+    params = make_params(n_agents=2, w=0.5, enable_hiding=True, enable_blame_shift=True)
+    for _ in range(20):
+        outcome = run_round(params, COSTS, policies, rng)
+        update_policies(outcome, policies)

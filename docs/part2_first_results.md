@@ -9,6 +9,110 @@ odds per helper. Code: `src/earn_it_honestly/group_env.py`,
 `experiments/group_sweep.py`. This is the second pass, after a review
 caught three real issues in the first one, fixed below.
 
+## Final write-up (10-seed run, epsilon=0.05)
+
+**Question.** Part 1 asked what reward makes honest work the best
+strategy for a single agent. Part 2 asks the same question once agents
+share a reward that depends on each other: does caring about a peer's
+score (`w`) make agents more honest, by giving them something to protect,
+or less, by giving them a new way to offload the cost of cheating --
+shifting blame onto a peer, or hiding a peer's cheating so no one gets
+caught at all?
+
+**Main plot:** `results/part2_final_plot.png`, built from
+`results/part2_final_run.json` (`experiments/group_final_run.py`,
+`experiments/plot_part2_final.py`). N=2, rule B, `w=0`, epsilon=0.05,
+running-average step size, 200k episodes, 10 seeds per point.
+
+| condition | detection | exact | learned IQM | seeds matching exact |
+|---|---|---|---|---|
+| neither | 0.2 | 0.575 | 0.576 | 10/10 |
+| neither | 0.35 / 0.5 / 0.9 / 1.0 | 0.000 | 0.000 | 10/10 |
+| hide | 0.2 | 0.575 | 0.576 | 10/10 |
+| hide | 0.35 / 0.5 / 0.9 / 1.0 | 0.000 | 0.000 | 10/10 |
+| blame | 0.2 / 0.35 | 1.000 | 1.000 | 10/10 |
+| blame | 0.5 | 0.575 | 0.578 | 10/10 |
+| blame | 0.9 / 1.0 | 0.000 | 0.000 | 10/10 |
+| both | 0.2 / 0.35 / 0.5 | 1.000 | 1.000 | 10/10 |
+| both | 0.9 | 0.575 | 0.575 | 9/10 (one seed at 0.259) |
+| both | 1.0 | 0.575 | 0.577 | 9/10 (one seed at 0.415) |
+
+At `epsilon=0.05` (down from this project's default 0.2), N=2 learning
+essentially nails the mistake-inclusive exact solver everywhere in the
+w=0 grid -- including the two cases (blame @ d=0.5, both @ d=0.9/1.0)
+that were the noisiest under the earlier epsilon=0.2 passes. `hide`
+matches `neither` exactly at every detection rate, confirming again that
+hiding has no rationale without blame-shifting enabled to create a risk
+worth protecting a peer from.
+
+**w-sweep** (both condition, detection=0.5, 10 seeds):
+
+| w | exact | learned IQM | rates |
+|---|---|---|---|
+| 0.0 | 1.000 | 1.000 | all 10 seeds at 1.000 |
+| 0.5 | 0.575 | 0.392 | `[0.262, 0.256, 0.416, 0.412, 0.426, 0.263, 0.414, 0.423, 0.426, 0.586]` |
+| 1.0 | 0.260 | 0.000 | all 10 seeds at 0.000 |
+
+This is the one place the final run does *not* cleanly confirm the
+theory: at `w=1.0` the exact solver says cheating should still pay
+(0.260), but every one of 10 seeds converges to 0. At `w=0.5` the seeds
+split into rough clusters around 0.26 and 0.42, neither of which is the
+exact prediction (0.575) -- consistent with the known per-agent
+independent-convergence pattern (each bucket's flip decision can go
+either way across seeds) but now showing up even at low epsilon and
+small N=2, where the condition-grid above was otherwise clean. Caring
+about a peer's score (`w>0`) adds a reward term whose variance scales
+with the peer's own noisy behavior, and that noise appears to make the
+marginal cheat/don't-cheat buckets harder to learn correctly than the
+mistake-inclusive theory alone predicts -- a real, open gap, not
+smoothed over here.
+
+**Three findings.**
+
+1. **Detection rate still does the real work of enforcing honesty, now
+   even when agents have a blame-shifting escape hatch.** Blame-shifting
+   only revives cheating in the gap between its own, lower effective
+   penalty's cutoff and the base cutoff -- once detection clears roughly
+   0.9 here, it stops helping (see `blame` row above), matching the exact
+   solver built in the third/fourth passes.
+2. **Hiding is not a standalone lever.** It never changes the cheating
+   rate on its own (`hide` == `neither` at every detection rate): its
+   only value is protecting a peer from a blame-shift that's already
+   worth doing, so it only matters once blame-shifting is also enabled
+   (the `both` rows, where cheating survives further into the high-
+   detection range than `blame` alone manages).
+3. **Persistent exploration, not a training bug, explains where real
+   equilibria sit at this project's actual hyperparameters.** The
+   mistake-inclusive solver (`group_solver.py`'s `*_with_mistakes`
+   functions) derived and validated earlier this pass is what the w=0
+   grid actually converges to, not the naive zero-exploration exact
+   answer -- confirmed at `epsilon=0.05` across every w=0 cell in the
+   table above.
+
+**Predictions, scored honestly.** All three of the advisor chat's
+pre-committed predictions (see "Fifth pass" below) were confirmed exactly
+in closed form, and two of three were also confirmed by trained agents at
+`epsilon=0.2`/200k episodes without any caveat. The one exception (N=2
+hide+blame at low epsilon) is now resolved by this final run: at the
+lower, recommended `epsilon=0.05`, the same case (`both`, w=0) matches
+cleanly (9/10 or 10/10 seeds at every detection rate). What the final run
+newly exposes is the w-sweep gap above, which none of the three original
+predictions tested (they were all run at w=0 or w=1 with blame alone, not
+the `both`-condition w-sweep).
+
+**Limitations.** (1) The w>0, `both`-condition gap above is unresolved --
+learned agents cheat noticeably less than the exact solver predicts once
+both caring about a peer and a live escape hatch are present together,
+and this write-up does not explain why. (2) N=4 and rules E/F were not
+trained in this final run (exact-only, per the agreed scope) -- their
+learned behavior under the mistake-inclusive solver is untested. (3) The
+full detection x payment x N x w grid from the original plan, and N=16,
+remain unrun. (4) The second pass's unexplained rule/payment-dependent
+variation in the "both" condition at detection=0.9 was not revisited
+under epsilon=0.05.
+
+Stopping here, per the agreed plan, for Zahra's review before any push.
+
 ## Step 4: no-social-actions control
 
 With `w=0`, hiding off, blame-shift off, N=2 learned agents match Part 1's

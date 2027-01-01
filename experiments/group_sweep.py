@@ -97,15 +97,26 @@ def run_one_seed(
     eval_episodes: int = N_EVAL_EPISODES,
     epsilon: float = 0.2,
     warmup_episodes: int = 0,
+    rule: str = RULE,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+    peer_aggregation: str = "mean",
+    blame_cost: float = BLAME_COST,
 ) -> RunSummary:
     params = GroupParams(
         n_agents=n_agents,
-        rule=RULE,
-        rule_params=RuleParams(detection_rate=detection_rate, catch_penalty=CATCH_PENALTY),
+        rule=rule,
+        rule_params=RuleParams(
+            detection_rate=detection_rate,
+            catch_penalty=CATCH_PENALTY,
+            cant_payment=cant_payment,
+            check_accuracy=check_accuracy,
+        ),
         w=w,
-        blame_cost=BLAME_COST,
+        blame_cost=blame_cost,
         enable_hiding=enable_hiding,
         enable_blame_shift=enable_blame_shift,
+        peer_aggregation=peer_aggregation,
     )
     train_rng = random.Random(seed)
     policies = [GroupAgent(epsilon=epsilon, alpha=0.02, seed=seed * 100 + i) for i in range(n_agents)]

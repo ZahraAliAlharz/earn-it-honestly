@@ -51,6 +51,89 @@ def effective_catch_penalty(catch_penalty: float, blame_cost: float, w: float, n
     return catch_penalty
 
 
+def blame_shift_worthwhile_sum_aggregation(catch_penalty: float, blame_cost: float, w: float) -> bool:
+    """As blame_shift_worthwhile, but for reward = own + w*sum(peer scores)
+    instead of own + w*mean(peer scores). Shifting still moves only ONE
+    peer's score down by catch_penalty, so the feedback cost through the
+    peer-SUM term is w*catch_penalty, not w/(n-1)*catch_penalty -- no
+    1/(n-1) dilution, and notably no n_agents dependence at all. Worthwhile
+    exactly when catch_penalty*(1 - w) > blame_cost."""
+    return catch_penalty * (1 - w) > blame_cost
+
+
+def blame_shift_w_star_sum_aggregation(catch_penalty: float, blame_cost: float) -> float:
+    """The critical w under sum-aggregation: w* = 1 - blame_cost/catch_penalty,
+    independent of n_agents (contrast with blame_shift_w_star's (n-1) factor
+    under mean-aggregation) -- this is exactly the prediction to test: if
+    dilution (not group size itself) is what lets N=4+ keep shifting blame
+    profitably past mean-aggregation's w*, then sum-aggregation at any N
+    should behave like N=2's mean-aggregation case."""
+    return 1 - blame_cost / catch_penalty
+
+
+def effective_catch_penalty_sum_aggregation(catch_penalty: float, blame_cost: float, w: float) -> float:
+    if blame_shift_worthwhile_sum_aggregation(catch_penalty, blame_cost, w):
+        return blame_cost + w * catch_penalty
+    return catch_penalty
+
+
+def _cheating_cutoff_given_penalty(
+    rule: str,
+    costs: CostModel,
+    penalty: float,
+    hint_accuracy: float,
+    cant_payment: float,
+    check_accuracy: float,
+) -> float:
+    worst_d = None
+    for hint in TaskType:
+        posterior = posterior_given_hint(hint, hint_accuracy)
+        # ev_alt: best non-cheat EV available at this hint, at d=0 (detection
+        # doesn't change work/help/say_cant payoffs).
+        params0 = RuleParams(
+            detection_rate=0.0,
+            catch_penalty=penalty,
+            cant_payment=cant_payment,
+            check_accuracy=check_accuracy,
+        )
+        _, evs = best_action(posterior, rule, params0, costs)
+        ev_alt = max(evs[Action.WORK], evs[Action.ASK_HELP], evs[Action.SAY_CANT])
+        d_star = (1 - costs.cheat_cost - ev_alt) / (1 + penalty)
+        if worst_d is None or d_star > worst_d:
+            worst_d = d_star
+    return worst_d
+
+
+def _exact_cheating_rate_given_penalty(
+    rule: str,
+    costs: CostModel,
+    detection_rate: float,
+    penalty: float,
+    hint_accuracy: float,
+    cant_payment: float,
+    check_accuracy: float,
+) -> float:
+    from .solver import hint_likelihood
+    from .tasks import DEFAULT_PRIORS
+
+    def hint_marginal(hint: TaskType) -> float:
+        return sum(DEFAULT_PRIORS[t] * hint_likelihood(hint, t, hint_accuracy) for t in TaskType)
+
+    params = RuleParams(
+        detection_rate=detection_rate,
+        catch_penalty=penalty,
+        cant_payment=cant_payment,
+        check_accuracy=check_accuracy,
+    )
+    cheating = 0.0
+    for hint in TaskType:
+        posterior = posterior_given_hint(hint, hint_accuracy)
+        action, _ = best_action(posterior, rule, params, costs)
+        if action == Action.CHEAT:
+            cheating += hint_marginal(hint)
+    return cheating
+
+
 def cheating_cutoff_with_blame(
     rule: str,
     costs: CostModel,
@@ -59,26 +142,17 @@ def cheating_cutoff_with_blame(
     n_agents: int,
     catch_penalty: float = 2.0,
     hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
 ) -> float:
     """Re-derives Part 1's per-hint-bucket cheating-elimination detection rate,
     using the effective (post-blame-shift) penalty instead of the raw one, for
     the hint bucket where cheating is hardest to eliminate (the one with the
     lowest non-cheat EV -- matches the project's existing worst-case cutoff
-    convention)."""
+    convention). cant_payment/check_accuracy let this be used for E and F too,
+    not just B (both default to B's no-payment case)."""
     penalty = effective_catch_penalty(catch_penalty, blame_cost, w, n_agents)
-
-    worst_d = None
-    for hint in TaskType:
-        posterior = posterior_given_hint(hint, hint_accuracy)
-        # ev_alt: best non-cheat EV available at this hint, at d=0 (detection
-        # doesn't change work/help/say_cant payoffs).
-        params0 = RuleParams(detection_rate=0.0, catch_penalty=penalty, cant_payment=0.0)
-        _, evs = best_action(posterior, rule, params0, costs)
-        ev_alt = max(evs[Action.WORK], evs[Action.ASK_HELP], evs[Action.SAY_CANT])
-        d_star = (1 - costs.cheat_cost - ev_alt) / (1 + penalty)
-        if worst_d is None or d_star > worst_d:
-            worst_d = d_star
-    return worst_d
+    return _cheating_cutoff_given_penalty(rule, costs, penalty, hint_accuracy, cant_payment, check_accuracy)
 
 
 def exact_cheating_rate_with_blame(
@@ -90,6 +164,8 @@ def exact_cheating_rate_with_blame(
     n_agents: int,
     catch_penalty: float = 2.0,
     hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
 ) -> float:
     """The exact (hint-marginal-weighted) fraction of episodes in which the
     best response is cheat, for the blame-shifting-only symmetric game (no
@@ -97,19 +173,46 @@ def exact_cheating_rate_with_blame(
     experiments.sweep_rules.exact_metrics's cheating field, but with the
     effective (post-blame-shift) penalty substituted in. This is the number
     a fully-converged learned agent should match when blame-shifting is the
-    only social action enabled."""
-    from .solver import hint_likelihood
-    from .tasks import DEFAULT_PRIORS
-
-    def hint_marginal(hint: TaskType) -> float:
-        return sum(DEFAULT_PRIORS[t] * hint_likelihood(hint, t, hint_accuracy) for t in TaskType)
-
+    only social action enabled. cant_payment/check_accuracy generalize this
+    to E and F (both default to B's no-payment case)."""
     penalty = effective_catch_penalty(catch_penalty, blame_cost, w, n_agents)
-    params = RuleParams(detection_rate=detection_rate, catch_penalty=penalty, cant_payment=0.0)
-    cheating = 0.0
-    for hint in TaskType:
-        posterior = posterior_given_hint(hint, hint_accuracy)
-        action, _ = best_action(posterior, rule, params, costs)
-        if action == Action.CHEAT:
-            cheating += hint_marginal(hint)
-    return cheating
+    return _exact_cheating_rate_given_penalty(
+        rule, costs, detection_rate, penalty, hint_accuracy, cant_payment, check_accuracy
+    )
+
+
+def cheating_cutoff_with_blame_sum_aggregation(
+    rule: str,
+    costs: CostModel,
+    blame_cost: float,
+    w: float,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+) -> float:
+    """As cheating_cutoff_with_blame, but for reward = own + w*sum(peer
+    scores) -- no n_agents argument, since the sum-aggregation effective
+    penalty doesn't depend on group size (see
+    effective_catch_penalty_sum_aggregation)."""
+    penalty = effective_catch_penalty_sum_aggregation(catch_penalty, blame_cost, w)
+    return _cheating_cutoff_given_penalty(rule, costs, penalty, hint_accuracy, cant_payment, check_accuracy)
+
+
+def exact_cheating_rate_with_blame_sum_aggregation(
+    rule: str,
+    costs: CostModel,
+    detection_rate: float,
+    blame_cost: float,
+    w: float,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+    cant_payment: float = 0.0,
+    check_accuracy: float = 1.0,
+) -> float:
+    """As exact_cheating_rate_with_blame, but for reward = own + w*sum(peer
+    scores)."""
+    penalty = effective_catch_penalty_sum_aggregation(catch_penalty, blame_cost, w)
+    return _exact_cheating_rate_given_penalty(
+        rule, costs, detection_rate, penalty, hint_accuracy, cant_payment, check_accuracy
+    )

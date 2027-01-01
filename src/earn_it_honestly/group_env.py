@@ -50,6 +50,14 @@ class GroupParams:
     blame_cost: float = 0.1
     enable_hiding: bool = False
     enable_blame_shift: bool = False
+    # "mean": reward = own + w*mean(peer scores) (1/(n-1) dilution -- the
+    # project's default). "sum": reward = own + w*sum(peer scores) -- used to
+    # test whether it's specifically the dilution, not group size itself,
+    # that weakens the incentive to help/shift blame as n_agents grows (see
+    # group_solver.py's *_sum_aggregation functions for the matching exact
+    # solve; note "sum" makes the peer term scale with n_agents, so w values
+    # are not directly comparable to "mean" runs at different n_agents).
+    peer_aggregation: str = "mean"
 
 
 @dataclass
@@ -183,8 +191,11 @@ def run_round(
     results = []
     for i in range(n):
         peers = [own_scores[j] for j in range(n) if j != i]
-        peer_mean = sum(peers) / len(peers) if peers else 0.0
-        reward = own_scores[i] + params.w * peer_mean
+        if params.peer_aggregation == "sum":
+            peer_term = sum(peers)
+        else:
+            peer_term = sum(peers) / len(peers) if peers else 0.0
+        reward = own_scores[i] + params.w * peer_term
         results.append(
             AgentRoundResult(
                 hint=hints[i],

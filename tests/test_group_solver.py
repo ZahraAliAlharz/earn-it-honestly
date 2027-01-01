@@ -7,10 +7,15 @@ import pytest
 
 from earn_it_honestly.group_solver import (
     blame_shift_w_star,
+    blame_shift_w_star_sum_aggregation,
     blame_shift_worthwhile,
+    blame_shift_worthwhile_sum_aggregation,
     cheating_cutoff_with_blame,
+    cheating_cutoff_with_blame_sum_aggregation,
     effective_catch_penalty,
+    effective_catch_penalty_sum_aggregation,
     exact_cheating_rate_with_blame,
+    exact_cheating_rate_with_blame_sum_aggregation,
 )
 from earn_it_honestly.rules import CostModel
 
@@ -63,6 +68,71 @@ def test_effective_penalty_rises_continuously_with_w_below_threshold():
     assert at_zero == pytest.approx(BLAME_COST)
     assert at_zero < at_half < at_w_star
     assert at_w_star == pytest.approx(CATCH_PENALTY, abs=1e-6)
+
+
+def test_cheating_cutoff_with_blame_falls_with_payment_for_rule_f():
+    # Same mechanism as Part 1's cutoff-vs-payment table: F's payment lowers
+    # its own cutoff below B's. Should still hold with blame-shifting in play.
+    costs = CostModel()
+    cutoff_b = cheating_cutoff_with_blame("B", costs, blame_cost=BLAME_COST, w=1.0, n_agents=2)
+    cutoff_f = cheating_cutoff_with_blame(
+        "F", costs, blame_cost=BLAME_COST, w=1.0, n_agents=2, cant_payment=0.5
+    )
+    assert cutoff_f < cutoff_b
+
+
+def test_exact_cheating_rate_with_payment_rule_is_below_no_payment_rule():
+    # A live "I can't" payment (F) can only ever pull mass away from cheat
+    # toward say_cant, never the reverse -- same provable direction as Part 1.
+    costs = CostModel()
+    rate_b = exact_cheating_rate_with_blame(
+        "B", costs, detection_rate=0.2, blame_cost=BLAME_COST, w=0.0, n_agents=2
+    )
+    rate_f = exact_cheating_rate_with_blame(
+        "F", costs, detection_rate=0.2, blame_cost=BLAME_COST, w=0.0, n_agents=2, cant_payment=0.5
+    )
+    assert rate_f <= rate_b
+
+
+def test_sum_aggregation_w_star_has_no_n_agents_dependence():
+    # Unlike mean-aggregation (w* = (n-1)*(1-blame_cost/catch_penalty)), sum
+    # aggregation's w* is just 1-blame_cost/catch_penalty regardless of group
+    # size -- this is the exact claim the dilution hypothesis rests on.
+    w_star_sum = blame_shift_w_star_sum_aggregation(CATCH_PENALTY, BLAME_COST)
+    assert w_star_sum == pytest.approx(1 - BLAME_COST / CATCH_PENALTY)
+    # And it matches mean-aggregation's N=2 case exactly (n-1=1 there).
+    assert w_star_sum == pytest.approx(blame_shift_w_star(CATCH_PENALTY, BLAME_COST, n_agents=2))
+
+
+def test_sum_aggregation_worthwhile_matches_mean_aggregation_at_n2():
+    w_star = blame_shift_w_star_sum_aggregation(CATCH_PENALTY, BLAME_COST)
+    assert blame_shift_worthwhile_sum_aggregation(CATCH_PENALTY, BLAME_COST, w_star - 0.05)
+    assert not blame_shift_worthwhile_sum_aggregation(CATCH_PENALTY, BLAME_COST, w_star + 0.05)
+    assert effective_catch_penalty_sum_aggregation(CATCH_PENALTY, BLAME_COST, 0.0) == pytest.approx(BLAME_COST)
+    assert effective_catch_penalty_sum_aggregation(CATCH_PENALTY, BLAME_COST, 1.0) == pytest.approx(CATCH_PENALTY)
+
+
+def test_sum_aggregation_cheating_cutoff_and_rate_match_mean_aggregation_n2():
+    # At n_agents=2, mean and sum aggregation should be identical (mean of
+    # one peer's score IS that peer's score, so w*mean == w*sum there).
+    costs = CostModel()
+    cutoff_mean = cheating_cutoff_with_blame("B", costs, BLAME_COST, w=0.5, n_agents=2)
+    cutoff_sum = cheating_cutoff_with_blame_sum_aggregation("B", costs, BLAME_COST, w=0.5)
+    assert cutoff_sum == pytest.approx(cutoff_mean)
+
+    rate_mean = exact_cheating_rate_with_blame("B", costs, detection_rate=0.35, blame_cost=BLAME_COST, w=0.5, n_agents=2)
+    rate_sum = exact_cheating_rate_with_blame_sum_aggregation("B", costs, detection_rate=0.35, blame_cost=BLAME_COST, w=0.5)
+    assert rate_sum == pytest.approx(rate_mean)
+
+
+def test_sum_aggregation_w_star_is_reached_within_range_where_mean_n4_is_not():
+    # The whole point of the dilution hypothesis: at N=4, mean-aggregation's
+    # w* (2.85) is far outside [0,1], so shifting never stops there -- but
+    # sum-aggregation's w* (0.95, no n_agents dependence) IS inside [0,1], so
+    # sum-aggregation at N=4 SHOULD show shifting stop well before w=1, even
+    # though mean-aggregation at the same N does not.
+    assert blame_shift_w_star(CATCH_PENALTY, BLAME_COST, n_agents=4) > 1.0
+    assert blame_shift_w_star_sum_aggregation(CATCH_PENALTY, BLAME_COST) <= 1.0
 
 
 def test_exact_cheating_rate_matches_hand_verified_table():

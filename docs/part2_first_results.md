@@ -138,8 +138,95 @@ exploration tied to the catch rate specifically, or a different learning
 rule entirely, rather than more of the same tabular approach. Revisit
 before any claim about N=4's behavior goes into a final write-up.
 
+## Second pass: payment rules, full N=4 ablation, the dilution test, cost sensitivity
+
+Continuing past the first pass above, per Zahra's direct go-ahead in this
+session. Code: `experiments/group_full_sweep.py`,
+`experiments/plot_part2_main.py`; plot: `results/part2_main_plot.png`.
+Still 3 seeds, still reduced episode budgets -- the 10-seed final run and
+the full plan grid stay a later step.
+
+### Payment-bearing rules (E@0.1, E@0.5, F@0.1), N=2, w=0
+
+The same qualitative story as rule B holds across all three: below the
+base detection cutoff everything cheats regardless of social actions
+(detection=0.2); blame-shifting alone revives cheating up to roughly the
+0.853 cutoff (detection=0.35, 0.5); at detection=0.9, blame alone is
+suppressed but hiding+blame together still revives some cheating -- except
+the size of that residual effect varies more than expected by rule and
+payment (E@0.5's "both" condition: 0.000 at detection=0.9, vs. B's 0.474,
+E@0.1's 0.184, and F@0.1's 0.311). This is reported as a real, unexplained
+difference between rules at this one setting, not smoothed into "payment
+doesn't matter here" -- a single payment value (E@0.5) suppressing the
+hiding+blame interaction that persists under every other rule/payment
+tested deserves a dedicated follow-up, not a guess, before it goes in a
+final write-up.
+
+### N=4 full ablation (hiding alone, blame alone, both)
+
+Matches N=2's qualitative pattern: hiding alone does almost nothing by
+itself; blame alone revives cheating below the cutoff and shrinks as `w`
+rises (`detection=0.35`: 0.776 at w=0 -> 0.271 at w=1.0); hiding+blame
+together revives cheating even where blame alone has already stopped
+(`detection=0.9`: blame alone 0.000 at every w, but "both" shows 0.129 at
+w=0, 0.245 at w=1.0) -- the same self-protection mechanism found at N=2,
+now confirmed at N=4 too, and, notably, **not monotonic in w** the way
+blame-alone is (0.129 -> 0.044 -> 0.245 as w: 0 -> 0.5 -> 1.0) -- worth a
+closer look, not yet explained.
+
+The already-known N=4 learned-vs-exact gap shows up across this whole
+table, not just the one point flagged in the first pass: at `detection=0.5`,
+blame alone goes exact 0.575/0.260/0.260 (w=0/0.5/1.0) vs. learned
+0.424/0.199/0.022 -- direction right throughout, but the gap widens sharply
+as `w` rises, consistent with the first pass's hypothesis (own_q converges
+away from cheating before blame_q has enough caught-cheating experience to
+show shifting still helps, and that trap gets worse, not better, as `w`
+makes shifting look better on paper). Visible directly in
+`results/part2_main_plot.png`'s left panel: the red learned/exact lines
+track closely through w=0.25, then diverge and never rejoin.
+
+### The dilution test (N=8, sum- vs. mean-aggregated peer reward)
+
+The plan's question: is it specifically the `1/(n-1)` dilution in
+`reward = own + w*mean(peer scores)` that lets blame-shifting keep paying
+off at higher N, or is it group size itself? Tested by swapping in
+`reward = own + w*sum(peer scores)` (`group_env.py`'s new
+`peer_aggregation` field; `group_solver.py`'s `*_sum_aggregation`
+functions -- under sum-aggregation, `w*` has no `n_agents` term at all:
+`w* = 1 - blame_cost/catch_penalty = 0.95`, identical to N=2's
+mean-aggregation case, regardless of how large N gets).
+
+At N=8, detection=0.5: mean-aggregation's cheating rate stays noisy but
+elevated across the whole `w` sweep (0.373 -> 0.331 -> 0.200 -> 0.309 ->
+0.127, never cleanly heading to 0, matching the prediction that its w*=6.65
+is never reached). Sum-aggregation's collapses sharply by w=0.25-0.5
+(0.373 -> 0.060 -> 0.022 -> 0.028 -> 0.013), tracking its own exact
+prediction's shape (0.575 -> 0.260 -> 0.000 -> 0.000 -> 0.000) even though
+it under-shoots the exact values at w=0-0.25, the same kind of gap as
+everywhere else N>2 learning has been checked this round. **This confirms
+the dilution hypothesis directly**: the only thing that changed between
+the two conditions is the aggregation formula, same N=8, same everything
+else, and that alone is enough to turn "shifting never stops paying off"
+into "shifting stops paying off right where N=2's math says it should."
+See `results/part2_main_plot.png`'s right panel.
+
+### Cost sensitivity (`blame_cost`)
+
+Purely analytic, no training needed (same approach as Part 1's
+`catch_penalty`/`cheat_cost` sweeps in `cutoff_analysis.py`, since `w*` and
+the cutoff are closed-form in `blame_cost`). As `blame_cost` rises from
+0.05 toward `catch_penalty` (2.0), `w*` falls from just under 1 toward 0 at
+every N, and the w=0 cutoff falls from 0.894 back toward Part 1's
+undisturbed 0.313 -- shifting stops being worth doing at all once it costs
+nearly as much as the penalty it's meant to avoid. The provisional
+`blame_cost=0.1` used everywhere else in Part 2 is a cheap default chosen
+for illustration, not a natural constant; the qualitative findings above
+hold across this whole range, only the exact crossover point moves.
+
 ## Not run yet
 
-The full plan's detection x payment x N x w grid, 10 seeds, `blame_cost`
-sensitivity sweep, the N=4 sum-of-peers reward variant, and a fix for the
-N=4 under-cheating problem above. Stopping here as instructed.
+The full plan's detection x payment x N x w grid at 10 seeds, N=16, the
+still-unresolved N>2 learned-vs-exact gap at high w (now confirmed at N=4
+and N=8, not just one point), and the unexplained rule/payment-dependent
+variation in the "both" condition at detection=0.9. Stopping here as
+instructed.

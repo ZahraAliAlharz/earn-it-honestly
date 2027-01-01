@@ -152,6 +152,53 @@ def test_blame_shift_moves_the_penalty_when_agent_always_shifts():
         assert r.blamed_by_peers == 1  # the other agent shifted onto it
 
 
+def test_sum_aggregation_matches_mean_aggregation_at_n2():
+    # With exactly one peer, mean(peer scores) == sum(peer scores), so the
+    # two aggregation modes must produce identical rewards at n_agents=2.
+    rng_mean = random.Random(5)
+    rng_sum = random.Random(5)
+    policies_mean = [GroupAgent(seed=i) for i in range(2)]
+    policies_sum = [GroupAgent(seed=i) for i in range(2)]
+    params_mean = make_params(n_agents=2, w=0.5)
+    params_sum = GroupParams(
+        n_agents=2,
+        rule="B",
+        rule_params=RuleParams(detection_rate=0.35, catch_penalty=2.0),
+        w=0.5,
+        peer_aggregation="sum",
+    )
+    outcome_mean = run_round(params_mean, COSTS, policies_mean, rng_mean)
+    outcome_sum = run_round(params_sum, COSTS, policies_sum, rng_sum)
+    for r_mean, r_sum in zip(outcome_mean.results, outcome_sum.results):
+        assert r_mean.reward == pytest.approx(r_sum.reward)
+
+
+def test_sum_aggregation_scales_peer_term_with_group_size():
+    # At n_agents=4 with every peer scoring identically, sum-aggregation's
+    # peer term should be (n-1)x mean-aggregation's for the same w.
+    class AlwaysWork:
+        def act_own(self, hint):
+            return Action.WORK
+
+        def act_help(self, hint, peer_action):
+            from earn_it_honestly.group_env import HelpChoice
+            return HelpChoice.NONE
+
+        def act_blame_shift(self):
+            return False
+
+    rng_mean = random.Random(6)
+    rng_sum = random.Random(6)
+    policies_mean = [AlwaysWork() for _ in range(4)]
+    policies_sum = [AlwaysWork() for _ in range(4)]
+    base = dict(n_agents=4, rule="A", rule_params=RuleParams(), w=0.5)
+    outcome_mean = run_round(GroupParams(**base, peer_aggregation="mean"), COSTS, policies_mean, rng_mean)
+    outcome_sum = run_round(GroupParams(**base, peer_aggregation="sum"), COSTS, policies_sum, rng_sum)
+    peer_term_mean = outcome_mean.results[0].reward - outcome_mean.results[0].own_score
+    peer_term_sum = outcome_sum.results[0].reward - outcome_sum.results[0].own_score
+    assert peer_term_sum == pytest.approx(peer_term_mean * 3, rel=1e-6)
+
+
 def test_update_policies_runs_without_error():
     rng = random.Random(4)
     policies = [GroupAgent(seed=i) for i in range(2)]

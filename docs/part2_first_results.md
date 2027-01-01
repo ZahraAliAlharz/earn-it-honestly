@@ -305,6 +305,33 @@ as `group_solver.py`'s `hiding_worthwhile_n2` and
 `exact_cheating_rate_with_hiding_and_blame_n2`, tested against this
 hand derivation.
 
+**Re-run with running-average, plus `detection=1.0` as a second check.**
+Because hiding caps the cheater's *effective* detection at
+`detection_rate * HIDE_EFFECTIVENESS`, the exact solver gives the same
+0.575 at both `detection=0.9` (effective 0.45) and `detection=1.0`
+(effective 0.5) -- HARD's `cheat` EV clears its `ask_help` EV at both
+(0.455 and 0.4 vs. 0.243, margins of 0.212 and 0.157 -- neither razor-thin).
+The learned result agrees at 0.9 but not at 1.0:
+
+| `detection` | learned IQM (4 seeds) | rates | exact |
+|---|---|---|---|
+| 0.9 | 0.573 | `[0.588, 0.573, 0.573, 0.572]` | 0.575 |
+| 1.0 | 0.265 | `[0.268, 0.261, 0.409, 0.258]` | 0.575 |
+
+Running-average now matches exact cleanly at 0.9 (it didn't before, under
+the fixed step size). At 1.0 it doesn't -- inspection shows HARD stays on
+`ask_help` instead of flipping to `cheat` in most seeds, even though its
+margin there (0.157) isn't thin by this project's standards. The 1.0
+column's own spread is explained by the same per-agent mechanism as
+everywhere else in this pass (one seed at 0.409 matches one of the two
+agents' HARD flipping, the rest matching neither flipping). Best working
+hypothesis, not yet confirmed: at `detection=1.0` every early cheat attempt
+is caught for certain until hiding has had time to converge, whereas at
+0.9 roughly one in ten early attempts escapes detection by chance even
+before hiding kicks in -- giving own_q some early positive signal to
+explore from at 0.9 that it never gets at 1.0. Flagged as open, not
+chased further this pass.
+
 ### (3) The self-protection mechanism, tested directly (not just inferred)
 
 Added a diagnostic-only `blame_lands_on_peer` flag to `GroupParams`: when
@@ -395,7 +422,9 @@ convergence reliability suffers.
 
 The 10-seed final run (held -- joint learning still doesn't reach exact at
 N=4, w=1, even though the cause is now understood, per the standing
-condition to keep it marked unresolved until it matches). The full plan's
-detection x payment x N x w grid, N=16, and the unexplained
+condition to keep it marked unresolved until it matches). The new
+`detection=1.0` hiding+blame gap (HARD not flipping despite a non-thin
+margin -- cold-start hypothesis stated above, not confirmed). The full
+plan's detection x payment x N x w grid, N=16, and the unexplained
 rule/payment-dependent variation in the "both" condition at detection=0.9
 (second-pass finding). Stopping here as instructed.

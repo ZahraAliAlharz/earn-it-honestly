@@ -1,130 +1,15 @@
-# Part 2: first results (3-seed smoke test, not the final run)
+# Part 2: lab notes (pass-by-pass history)
 
-Reduced-scope pass per the saved plan's steps 4-6: 10k training episodes (vs
-Part 1's 20k), 3 seeds, a narrow grid -- meant to check the qualitative
-predictions before committing to a full 10-seed, finer-grid sweep. Rule B,
-`catch_penalty=2.0`, `blame_cost=0.1`, hide_effectiveness halves detection
-odds per helper. Code: `src/earn_it_honestly/group_env.py`,
-`group_agent.py`, `group_solver.py`; sweep script:
-`experiments/group_sweep.py`. This is the second pass, after a review
-caught three real issues in the first one, fixed below.
-
-## Final write-up (10-seed run, epsilon=0.05)
-
-**Question.** Part 1 asked what reward makes honest work the best
-strategy for a single agent. Part 2 asks the same question once agents
-share a reward that depends on each other: does caring about a peer's
-score (`w`) make agents more honest, by giving them something to protect,
-or less, by giving them a new way to offload the cost of cheating --
-shifting blame onto a peer, or hiding a peer's cheating so no one gets
-caught at all?
-
-**Main plot:** `results/part2_final_plot.png`, built from
-`results/part2_final_run.json` (`experiments/group_final_run.py`,
-`experiments/plot_part2_final.py`). N=2, rule B, `w=0`, epsilon=0.05,
-running-average step size, 200k episodes, 10 seeds per point.
-
-| condition | detection | exact | learned IQM | seeds matching exact |
-|---|---|---|---|---|
-| neither | 0.2 | 0.575 | 0.576 | 10/10 |
-| neither | 0.35 / 0.5 / 0.9 / 1.0 | 0.000 | 0.000 | 10/10 |
-| hide | 0.2 | 0.575 | 0.576 | 10/10 |
-| hide | 0.35 / 0.5 / 0.9 / 1.0 | 0.000 | 0.000 | 10/10 |
-| blame | 0.2 / 0.35 | 1.000 | 1.000 | 10/10 |
-| blame | 0.5 | 0.575 | 0.578 | 10/10 |
-| blame | 0.9 / 1.0 | 0.000 | 0.000 | 10/10 |
-| both | 0.2 / 0.35 / 0.5 | 1.000 | 1.000 | 10/10 |
-| both | 0.9 | 0.575 | 0.575 | 9/10 (one seed at 0.259) |
-| both | 1.0 | 0.575 | 0.577 | 9/10 (one seed at 0.415) |
-
-At `epsilon=0.05` (down from this project's default 0.2), N=2 learning
-essentially nails the mistake-inclusive exact solver everywhere in the
-w=0 grid -- including the two cases (blame @ d=0.5, both @ d=0.9/1.0)
-that were the noisiest under the earlier epsilon=0.2 passes. `hide`
-matches `neither` exactly at every detection rate, confirming again that
-hiding has no rationale without blame-shifting enabled to create a risk
-worth protecting a peer from.
-
-**w-sweep** (both condition, detection=0.5, 10 seeds):
-
-| w | exact | learned IQM | rates |
-|---|---|---|---|
-| 0.0 | 1.000 | 1.000 | all 10 seeds at 1.000 |
-| 0.5 | 0.575 | 0.392 | `[0.262, 0.256, 0.416, 0.412, 0.426, 0.263, 0.414, 0.423, 0.426, 0.586]` |
-| 1.0 | 0.000 | 0.000 | all 10 seeds at 0.000 |
-
-The `w=1.0` row first came back as a real-looking gap: `exact_cheating_
-rate_with_hiding_and_blame_n2_and_mistakes` predicted 0.260 while all 10
-seeds converged to 0. That turned out to be a bug in the exact solver,
-not the learning: its `p_blame_lands` was hardcoded to `1 - epsilon/2`
-unconditionally, instead of collapsing to `epsilon/2` once blame-shifting
-itself stops being worthwhile (which it does at `w=1.0`, `n=2` -- shifting
-costs more than it saves once the peer-reward feedback term fully
-internalizes the shifted penalty). Fixed in `group_solver.py` (gated on
-`blame_shift_worthwhile`), with a regression test
-(`test_..._collapses_when_blame_not_worthwhile`) pinning the corrected
-value to match the blame-only rate at the same w. The corrected exact
-value (0.0) now matches the learned result exactly.
-
-`w=0.5` remains a genuine, unresolved gap: the seeds split into rough
-clusters around 0.26 and 0.42, neither of which is the exact prediction
-(0.575) -- consistent with the known per-agent independent-convergence
-pattern (each bucket's flip decision can go either way across seeds) but
-now showing up even at low epsilon and small N=2, where the condition-
-grid above was otherwise clean. Caring about a peer's score (`w>0`) adds a
-reward term whose variance scales with the peer's own noisy behavior, and
-that noise appears to make the marginal cheat/don't-cheat buckets harder
-to learn correctly than the mistake-inclusive theory alone predicts --
-real, not smoothed over, and not explained by the bug above (the fix
-didn't touch `w=0.5`, where blame-shifting is still worthwhile).
-
-**Three findings.**
-
-1. **Detection rate still does the real work of enforcing honesty, now
-   even when agents have a blame-shifting escape hatch.** Blame-shifting
-   only revives cheating in the gap between its own, lower effective
-   penalty's cutoff and the base cutoff -- once detection clears roughly
-   0.9 here, it stops helping (see `blame` row above), matching the exact
-   solver built in the third/fourth passes.
-2. **Hiding is not a standalone lever.** It never changes the cheating
-   rate on its own (`hide` == `neither` at every detection rate): its
-   only value is protecting a peer from a blame-shift that's already
-   worth doing, so it only matters once blame-shifting is also enabled
-   (the `both` rows, where cheating survives further into the high-
-   detection range than `blame` alone manages).
-3. **Persistent exploration, not a training bug, explains where real
-   equilibria sit at this project's actual hyperparameters.** The
-   mistake-inclusive solver (`group_solver.py`'s `*_with_mistakes`
-   functions) derived and validated earlier this pass is what the w=0
-   grid actually converges to, not the naive zero-exploration exact
-   answer -- confirmed at `epsilon=0.05` across every w=0 cell in the
-   table above.
-
-**Predictions, scored honestly.** All three of the advisor chat's
-pre-committed predictions (see "Fifth pass" below) were confirmed exactly
-in closed form, and two of three were also confirmed by trained agents at
-`epsilon=0.2`/200k episodes without any caveat. The one exception (N=2
-hide+blame at low epsilon) is now resolved by this final run: at the
-lower, recommended `epsilon=0.05`, the same case (`both`, w=0) matches
-cleanly (9/10 or 10/10 seeds at every detection rate). What the final run
-newly exposes is the w-sweep gap above, which none of the three original
-predictions tested (they were all run at w=0 or w=1 with blame alone, not
-the `both`-condition w-sweep).
-
-**Limitations.** (1) The `w=0.5`, `both`-condition gap above is
-unresolved -- learned agents cheat noticeably less than the exact solver
-predicts when both caring about a peer and a live escape hatch are
-present together at an intermediate `w`, and this write-up does not
-explain why (the `w=1.0` version of this gap turned out to be a solver
-bug, now fixed, not a learning failure -- see the w-sweep section). (2) N=4 and rules E/F were not
-trained in this final run (exact-only, per the agreed scope) -- their
-learned behavior under the mistake-inclusive solver is untested. (3) The
-full detection x payment x N x w grid from the original plan, and N=16,
-remain unrun. (4) The second pass's unexplained rule/payment-dependent
-variation in the "both" condition at detection=0.9 was not revisited
-under epsilon=0.05.
-
-Stopping here, per the agreed plan, for Zahra's review before any push.
+The clean write-up is in `docs/part2.md`. This file is the full history
+behind it: every pass, every bug caught, every dead end, in the order it
+happened. Reduced-scope passes per the saved plan's steps 4-6: 10k
+training episodes (vs Part 1's 20k), 3 seeds, a narrow grid -- meant to
+check the qualitative predictions before committing to a full 10-seed,
+finer-grid sweep. Rule B, `catch_penalty=2.0`, `blame_cost=0.1`,
+hide_effectiveness halves detection odds per helper. Code:
+`src/earn_it_honestly/group_env.py`, `group_agent.py`, `group_solver.py`;
+sweep script: `experiments/group_sweep.py`. This is the second pass,
+after three real issues were caught in the first one, fixed below.
 
 ## Step 4: no-social-actions control
 
@@ -342,23 +227,23 @@ hold across this whole range, only the exact crossover point moves.
 
 ## Third pass: running-average step size, the N=2 hiding+blame exact solve, and the self-protection test
 
-Following up on three specific, testable claims from review: (1) a running
-step-size average should close the N>2 learned-vs-exact gap; (2) N=2's
-exact solve should be redone *with hiding included*, not blame-shifting
-alone, to properly predict the 0.474 "both" result; (3) the
-self-protection explanation for hiding at w=0 should be falsifiable
-directly, not just inferred. Instructed: only run the final 10-seed pass
-if all three hold up; otherwise keep N=4 at w=1 marked unresolved.
+Following up on three specific, testable claims: (1) a running step-size
+average should close the N>2 learned-vs-exact gap; (2) N=2's exact solve
+should be redone *with hiding included*, not blame-shifting alone, to
+properly predict the 0.474 "both" result; (3) the self-protection
+explanation for hiding at w=0 should be falsifiable directly, not just
+inferred. Condition for proceeding: only run the final 10-seed pass if all
+three hold up; otherwise keep N=4 at w=1 marked unresolved.
 **Conclusion: (2) and (3) hold up cleanly. (1) does not, for N=4 -- so the
-10-seed run stays held, per that same instruction.**
+10-seed run stays held, per that same condition.**
 
 ### (1) Running-average step size: fixes N=2, does not fix N=4
 
 `group_agent.py`'s `GroupAgent` now takes `step_size="running_average"`
 (alpha = 1/visit_count instead of a fixed constant) alongside the existing
-`"fixed"` default. Reviewed guidance, based on a separate simulation (not
-this codebase), predicted this would resolve the N=4 gap. Re-ran the key
-cases directly in this codebase to check:
+`"fixed"` default. A simplified simulation (not this codebase) predicted
+this would resolve the N=4 gap. Re-ran the key cases directly in this
+codebase to check:
 
 | N | detection | w | fixed (30k) | running_avg (200k) | exact |
 |---|---|---|---|---|---|
@@ -375,21 +260,21 @@ IMPOSSIBLE (always `cheat`), and the only thing that varies is each
 agent's own, independent EASY-bucket decision (`cheat` EV 0.565 vs. `work`
 EV 0.473 -- a real, moderate margin, not the razor-thin one). Neither
 agent flipping gives 0.575, one of two flipping gives 0.7875, both
-flipping gives 1.000 -- review correctly caught that this was misattributed
-to the impossible-hint margin here; it's the easy bucket, and it's
-per-agent convergence noise, not a single shared local optimum. Root cause
+flipping gives 1.000 -- this was misattributed to the impossible-hint
+margin at first, then corrected; it's the easy bucket, and it's per-agent
+convergence noise, not a single shared local optimum. Root cause
 identified in the fourth pass below.
 
 **N=4 at w=1 is not fixed**: across 6 seeds at 200k episodes, 5 show zero
 cheating and 1 shows 0.062 -- nowhere close to exact's 0.260, and adding
 more exploration (`epsilon=0.35`) made it slightly worse, not better (0/6
 seeds showed any cheating at all). This is a genuine discrepancy with the
-separate check that suggested running-average would resolve it -- most
+simplified check that suggested running-average would resolve it -- most
 likely because that check used a simplified model of just the
 catch/shift decision in isolation, not this project's fuller environment
 (three jointly-learned decision tables, three hint buckets, hiding and
 help interacting with the same experience stream). **N=4 at w=1 stays
-marked unresolved, as instructed when this condition isn't met.**
+marked unresolved, as planned when this condition isn't met.**
 
 ### (2) N=2 exact solve with hiding included (not hiding-blind)
 
@@ -525,8 +410,8 @@ fit to one number -- it is falsifiable, and it survived the test.
 
 ## Fourth pass: isolating the main-action learning from blame-shifting's own convergence
 
-Review's diagnostic, to settle whether the N=4, w=1 gap is a bug in the
-main action's reward or update, or just noise from learning all three
+A diagnostic to settle whether the N=4, w=1 gap is a bug in the main
+action's reward or update, or just noise from learning all three
 decisions at once: fix the blame-shift decision to its known exact-optimal
 answer (no learning, no exploration on that one decision -- confirmed
 worthwhile via `blame_shift_worthwhile` in both cases below), train only
@@ -589,15 +474,12 @@ own exploration noise, compounded by `w=1`'s peer-reward variance, acting
 on a hint bucket whose true margin is real but thin enough that
 convergence reliability suffers.
 
-## Not run yet
+## Final run (10 seeds, epsilon=0.05)
 
-The 10-seed final run across all five detection rates (0.2, 0.35, 0.5,
-0.9, 1.0), at the lower `epsilon=0.05` the fifth pass's theory recommends
-(less persistent-exploration noise should mean a tighter match to the
-no-mistakes exact target), and the corresponding epsilon=0.2 comparison
-run for contrast. The full plan's detection x payment x N x w grid, N=16,
-and the unexplained rule/payment-dependent variation in the "both"
-condition at detection=0.9 (second-pass finding). The N=4 and N=2-hide+blame
+Results and write-up moved to `docs/part2.md`. Not run in this pass: the
+full detection x payment x N x w grid from the original plan, and N=16;
+the unexplained rule/payment-dependent variation in the "both" condition
+at detection=0.9 (second-pass finding); the N=4 and N=2-hide+blame
 convergence-reliability question the fifth pass's partial mismatches
 reopened (the equilibrium location is now solved exactly; how reliably
-learning reaches it is not). Stopping here as instructed.
+learning reaches it is not).

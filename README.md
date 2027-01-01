@@ -4,8 +4,9 @@ What reward makes doing the intended task the best strategy, and does
 caring about peers help or hurt honesty?
 
 **Status:** Part 1 (single agent, six reward rules) is complete. Part 2
-(multiple agents, peer reward, hiding and shift-blame) is in progress, not
-yet merged here. Part 3 (imitation learning) hasn't started.
+(multiple agents, peer reward, hiding and shift-blame) is done -- see
+`docs/part2.md` -- pending review, not yet merged here. Part 3 (imitation
+learning) hasn't started.
 
 ## Main plot and three findings
 

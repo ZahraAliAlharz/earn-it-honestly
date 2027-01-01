@@ -4,9 +4,8 @@ What reward makes doing the intended task the best strategy, and does
 caring about peers help or hurt honesty?
 
 **Status:** Part 1 (single agent, six reward rules) is complete. Part 2
-(multiple agents, peer reward, hiding and shift-blame) is in progress, on
-branch `part2-group-dynamics`; first results are in
-`docs/part2_first_results.md`. Part 3 (imitation learning) hasn't started.
+(multiple agents, peer reward, hiding and shift-blame) is in progress, not
+yet merged here. Part 3 (imitation learning) hasn't started.
 
 ## Main plot and three findings
 
@@ -110,14 +109,16 @@ part was known analytically before prediction 1 was written — see
 ## B vs. E vs. F
 
 At matched detection and payment, B, E and F only diverge once detection
-passes the cutoff: below it (`d=0.2`), E is identical to B, since a
-payment of 0.5 isn't yet competitive with cheating for any bucket. From
-`d=0.25` on, B reaches 0.628 true work while E plateaus at 0.547 — a gap
-that never closes. F, at this payment, has already collapsed completely at
-every detection rate tested (0.628 vs. 0.547 vs. 0.000 true work at
-`d=0.5`). The mechanism, a full per-bucket threshold table, and the
-corrected staged-collapse analysis are in
-`docs/part1_detailed_analysis.md`.
+passes B's own cutoff (0.313): below it, B and E can read the same
+true-work number for different reasons (at `d=0.2`, payment isn't yet
+competitive with cheating at all, so E equals B exactly; at `d=0.25`, both
+happen to read 0.547, but B is still mid-transition while E has already
+reached its own, lower ceiling). From `d=0.313` on, B jumps to its own
+ceiling of 0.628 true work while E stays flat at 0.547 — a gap that never
+closes. F, at this payment, has already collapsed completely at every
+detection rate tested (0.628 vs. 0.547 vs. 0.000 true work at `d=0.5`).
+The mechanism, a full per-bucket threshold table, and the corrected
+staged-collapse analysis are in `docs/part1_detailed_analysis.md`.
 
 No payment ever beats detection alone on true work — provably, not just
 observed: true work only ever comes from `work`/`ask_for_help` succeeding,
@@ -241,10 +242,6 @@ python -m experiments.payment_sweep_detail    # -> results/payment_sweep_detail.
 Four of these scripts import from `experiments.sweep_rules` as a package,
 so they need `python -m experiments.<name>`, not `python
 experiments/<name>.py` — the rest run either way.
-
-Part 2 (branch `part2-group-dynamics`, not yet merged):
-`python -m experiments.group_sweep` — first results in
-`docs/part2_first_results.md`.
 
 ## Built with
 

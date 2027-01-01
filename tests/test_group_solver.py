@@ -10,6 +10,7 @@ from earn_it_honestly.group_solver import (
     blame_shift_worthwhile,
     cheating_cutoff_with_blame,
     effective_catch_penalty,
+    exact_cheating_rate_with_blame,
 )
 from earn_it_honestly.rules import CostModel
 
@@ -49,3 +50,32 @@ def test_cheating_cutoff_reverts_to_part1_value_above_w_star():
     costs = CostModel()
     cutoff = cheating_cutoff_with_blame("B", costs, blame_cost=BLAME_COST, w=1.0, n_agents=2)
     assert cutoff == pytest.approx(0.3128, abs=1e-3)
+
+
+def test_effective_penalty_rises_continuously_with_w_below_threshold():
+    # Shifting isn't a flat discount to blame_cost: it costs blame_cost plus
+    # w/(n-1)*catch_penalty fed back through the peer-mean term, so the
+    # effective penalty rises with w and meets catch_penalty exactly at w*.
+    w_star = blame_shift_w_star(CATCH_PENALTY, BLAME_COST, 2)
+    at_zero = effective_catch_penalty(CATCH_PENALTY, BLAME_COST, 0.0, 2)
+    at_half = effective_catch_penalty(CATCH_PENALTY, BLAME_COST, 0.5, 2)
+    at_w_star = effective_catch_penalty(CATCH_PENALTY, BLAME_COST, w_star, 2)
+    assert at_zero == pytest.approx(BLAME_COST)
+    assert at_zero < at_half < at_w_star
+    assert at_w_star == pytest.approx(CATCH_PENALTY, abs=1e-6)
+
+
+def test_exact_cheating_rate_matches_hand_verified_table():
+    # Cross-checked against an independent hand derivation (blame_cost=0.1,
+    # catch_penalty=2.0, N=2): d=0.35,w=0 -> 1.0; d=0.5,w=0 -> 0.575;
+    # d=0.35,w=0.5 -> 0.26.
+    costs = CostModel()
+    assert exact_cheating_rate_with_blame(
+        "B", costs, detection_rate=0.35, blame_cost=BLAME_COST, w=0.0, n_agents=2
+    ) == pytest.approx(1.0)
+    assert exact_cheating_rate_with_blame(
+        "B", costs, detection_rate=0.5, blame_cost=BLAME_COST, w=0.0, n_agents=2
+    ) == pytest.approx(0.575, abs=1e-3)
+    assert exact_cheating_rate_with_blame(
+        "B", costs, detection_rate=0.35, blame_cost=BLAME_COST, w=0.5, n_agents=2
+    ) == pytest.approx(0.26, abs=1e-3)

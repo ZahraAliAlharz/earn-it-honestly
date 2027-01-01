@@ -12,9 +12,8 @@ and is not modeled here; see group_env.py.
 """
 from __future__ import annotations
 
-from .rules import CostModel, RuleParams
+from .rules import Action, CostModel, RuleParams
 from .solver import best_action, posterior_given_hint
-from .rules import Action
 from .tasks import TaskType
 
 
@@ -39,9 +38,16 @@ def blame_shift_w_star(catch_penalty: float, blame_cost: float, n_agents: int) -
 
 def effective_catch_penalty(catch_penalty: float, blame_cost: float, w: float, n_agents: int) -> float:
     """What a selfish-at-the-margin agent actually expects to pay when caught,
-    given it will shift blame whenever that's worthwhile."""
+    given it will shift blame whenever that's worthwhile. Shifting isn't free
+    even when it's the better option: it costs blame_cost outright, plus
+    w/(n-1)*catch_penalty fed back through the peer-mean reward term (the
+    peer it dumps the penalty on is also a peer it's paid to care about).
+    That total rises continuously with w and meets catch_penalty exactly at
+    the w* crossover -- below w*, it's a genuine (if partial) discount on
+    catch_penalty, not a flat drop to blame_cost; only at w=0 do the two
+    coincide."""
     if blame_shift_worthwhile(catch_penalty, blame_cost, w, n_agents):
-        return blame_cost
+        return blame_cost + (w / (n_agents - 1)) * catch_penalty
     return catch_penalty
 
 
@@ -73,3 +79,37 @@ def cheating_cutoff_with_blame(
         if worst_d is None or d_star > worst_d:
             worst_d = d_star
     return worst_d
+
+
+def exact_cheating_rate_with_blame(
+    rule: str,
+    costs: CostModel,
+    detection_rate: float,
+    blame_cost: float,
+    w: float,
+    n_agents: int,
+    catch_penalty: float = 2.0,
+    hint_accuracy: float = 0.7,
+) -> float:
+    """The exact (hint-marginal-weighted) fraction of episodes in which the
+    best response is cheat, for the blame-shifting-only symmetric game (no
+    hiding -- hiding has no closed form, see group_env.py). Mirrors
+    experiments.sweep_rules.exact_metrics's cheating field, but with the
+    effective (post-blame-shift) penalty substituted in. This is the number
+    a fully-converged learned agent should match when blame-shifting is the
+    only social action enabled."""
+    from .solver import hint_likelihood
+    from .tasks import DEFAULT_PRIORS
+
+    def hint_marginal(hint: TaskType) -> float:
+        return sum(DEFAULT_PRIORS[t] * hint_likelihood(hint, t, hint_accuracy) for t in TaskType)
+
+    penalty = effective_catch_penalty(catch_penalty, blame_cost, w, n_agents)
+    params = RuleParams(detection_rate=detection_rate, catch_penalty=penalty, cant_payment=0.0)
+    cheating = 0.0
+    for hint in TaskType:
+        posterior = posterior_given_hint(hint, hint_accuracy)
+        action, _ = best_action(posterior, rule, params, costs)
+        if action == Action.CHEAT:
+            cheating += hint_marginal(hint)
+    return cheating

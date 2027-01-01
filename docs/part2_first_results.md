@@ -6,72 +6,140 @@ predictions before committing to a full 10-seed, finer-grid sweep. Rule B,
 `catch_penalty=2.0`, `blame_cost=0.1`, hide_effectiveness halves detection
 odds per helper. Code: `src/earn_it_honestly/group_env.py`,
 `group_agent.py`, `group_solver.py`; sweep script:
-`experiments/group_sweep.py`.
+`experiments/group_sweep.py`. This is the second pass, after a review
+caught three real issues in the first one, fixed below.
 
 ## Step 4: no-social-actions control
 
 With `w=0`, hiding off, blame-shift off, N=2 learned agents match Part 1's
-exact *average score* at all four detection rates (0.2, 0.35, 0.5, 0.9) --
-see `group_sweep.run_control()`. The *true-work fraction* shows a smaller
-residual gap (learned ~0.55-0.57 vs exact 0.628 at d>=0.35); this traces to
-a single razor-thin EV margin in the impossible-hint bucket under B
-(work beats say_cant by only ~0.0115), the same margin Part 1's own exact
-solver notes flag as hard for an epsilon-greedy learner to resolve reliably
-in 10k episodes -- not a bug in the group environment, confirmed by the
-score-based check passing cleanly.
+exact *average score* at all four detection rates (0.2, 0.35, 0.5, 0.9).
+The *true-work fraction* shows a smaller residual gap (learned ~0.55-0.57
+vs exact 0.628 at detection>=0.35); this traces to a single razor-thin EV
+margin in the impossible-hint bucket under B (work beats say_cant by only
+~0.0115), the same margin Part 1's own exact-solver notes already flag as
+hard for an epsilon-greedy learner to resolve reliably in 10k episodes --
+not a bug, confirmed by the score-based check passing cleanly.
 
 ## Step 5: hiding alone / blame-shifting alone / both (N=2)
 
-The closed-form prediction: blame-shifting alone should revive cheating
-(push the effective cutoff from 0.313 to ~0.853) only while `w` is below
-the N=2 crossover `w*~=0.95`.
+Three fixes from the first pass, before the numbers below:
 
-**Confirmed, cleanly, at w=0:**
+1. **Shift-blame is now reported per caught agent** (`n_shift/n_caught`),
+   not per environment step. Per-step understates it whenever cheating
+   itself is rare, which is what produced the apparent N=4 "collapse"
+   below.
+2. **Every blame-alone cheating-rate number is shown next to its exact
+   prediction.** The exact model isn't a flat substitution of `blame_cost`
+   for `catch_penalty`: shifting isn't free even when it's the better
+   option -- it costs `blame_cost` outright, plus `w/(n-1)*catch_penalty`
+   fed back through the peer-mean reward term (the peer you dump the
+   penalty on is a peer you're paid to care about). The effective penalty
+   is `blame_cost + w/(n-1)*catch_penalty` below the `w*` crossover, not a
+   flat `blame_cost` -- it rises continuously with `w` and meets
+   `catch_penalty` exactly at `w*`. The first pass used the flat version,
+   which is only correct at `w=0`. Fixed in `group_solver.py`, verified
+   against hand-checked numbers (1.000, 0.575, 0.260 at N=2 for
+   detection/w = 0.35/0, 0.5/0, 0.35/0.5).
+3. No result below is called "clean" or "matches" unless the gap to exact
+   is within seed noise; where it is not, the gap itself is reported.
 
-| detection | baseline | hiding alone | blame alone | both |
-|---|---|---|---|---|
-| 0.35 | 0.000 | 0.000 | **0.543** | 1.000 |
-| 0.50 | 0.000 | 0.000 | **0.422** | 0.825 |
-| 0.90 | 0.000 | 0.000 | **0.000** | 0.474 |
+**Blame-shifting alone, exact vs. learned (N=2, 3 seeds):**
 
-(cheating rate, IQM over 3 seeds)
+| detection | w | exact | learned IQM |
+|---|---|---|---|
+| 0.35 | 0.0 | 1.000 | 0.543 |
+| 0.50 | 0.0 | 0.575 | 0.422 |
+| 0.35 | 0.5 | 0.260 | 0.141 |
+| 0.35 | 1.0 | 0.000 | 0.000 |
+| 0.50 | 0.5 | 0.000 | 0.000 |
+| 0.50 | 1.0 | 0.000 | 0.000 |
+| 0.90 | any | 0.000 | 0.000 |
 
-Blame-shifting alone revives cheating at d=0.35 and d=0.5 (both below the
-0.853 cutoff) but *not* at d=0.9 (above it) -- exactly the predicted
-threshold, to within the grid tested. Hiding alone does not meaningfully
-revive cheating by itself at any of these detection rates; it only shows up
-once blame-shifting is also active ("both" is well above either alone at
-every detection rate, including 0.474 at d=0.9 where blame-shifting alone
-had already stopped working -- hiding's extra detection reduction is enough
-to push the combined effective rate back under 0.853 even starting from
-0.9).
+The *direction* of every prediction holds: blame-shifting alone revives
+cheating only below the relevant cutoff, and higher `w` shrinks the
+revival. But the learned agent under-shoots the exact rate substantially
+whenever it is not near 0 or 1 (0.543 vs 1.000; 0.422 vs 0.575; 0.141 vs
+0.260) -- a real gap, not noise (3-seed CIs are narrow: e.g. (0.415,0.629)
+at detection=0.35, w=0, which does not reach 1.000). Likely the same
+root cause flagged for N=4 below (own-action policy converges away from
+cheating before blame_q has learned shifting is worth it), just less
+severe at N=2. `shift_given_caught` is 1.000 everywhere cheating happens
+at all -- once an agent is caught and shifting is worthwhile, it always
+shifts; the gap is entirely in how *often* it ends up cheating in the
+first place, not in whether it shifts once caught.
 
-**w also behaves as predicted, for N=2:** raising `w` from 0 to 1 shrinks
-blame-alone's revival sharply (d=0.35: 0.543 -> 0.141 -> 0.000 at w=0,
-0.5, 1.0) and "both" drops the same way (1.000 -> 0.475 -> 0.043) --
-consistent with shifting stopping paying off near the predicted `w*~=0.95`.
+**Hiding alone** does little by itself (cheat rate stays near 0 at every
+detection/w combination tested), but **hiding+blame together** revives
+cheating even where blame-alone has already stopped working (detection=0.9,
+w=0: blame-alone=0.000, both=0.474). Raising `w` shrinks all of this as
+predicted (blame-alone at detection=0.35 goes 0.543 -> 0.141 -> 0.000 as
+`w` goes 0 -> 0.5 -> 1.0, matching `w` approaching/reaching the N=2
+crossover `w*~=0.95`).
 
-## N=4: blame-shifting's w-crossover does *not* match the closed-form prediction
+## Confirming nobody hides for free
 
-The formula predicts shifting never stops paying off for N=4 within
-`w in [0,1]` (`w*~=2.85`). The learned agents disagree: at d=0.5,
+The 0.474 number above (detection=0.9, w=0, hiding+blame together) looked
+at first like it should be a bug: at `w=0`, hiding a peer only helps the
+peer, not the helper, so a selfish agent should never pay `work_cost` to
+do it. Checked directly by inspecting the learned `help_q` tables:
 
-| w | cheat rate (IQM) | shift-blame rate (IQM) |
+- With blame-shifting **off**, hiding at `w=0` is indeed never used (greedy
+  choice is always "none" when the peer's action was cheat) -- matches the
+  intuition exactly, confirmed rather than assumed.
+- With blame-shifting **on**, hiding at `w=0` *is* used (`help_cheat` has a
+  higher Q-value than "none" when the peer's action was cheat). The reason:
+  a peer who gets caught can dump its `catch_penalty` back onto you via
+  blame-shifting. Hiding a cheating peer lowers its own chance of being
+  caught, which lowers *your* chance of being the one it blames. This is a
+  genuine, previously unanticipated interaction between the two
+  mechanisms -- self-protection against being blamed, not altruism, and it
+  requires no caring about peers at all (`w=0`). Not a bug.
+
+## N=4: blame-shifting's effect on cheating, and a real open problem
+
+`shift_given_caught` resolves the original "mystery" completely: it is
+**1.000 at both `w=0` and `w=1.0`** for N=4 -- once an agent is caught, it
+always shifts blame, at every `w` tested, exactly as the closed-form w*
+prediction says it should for N=4 (`w*~=2.85`, far outside `[0,1]`, so
+shifting should never stop paying off there). The earlier read of this as
+"shifting collapsing" was the per-step metric diluting a real, stable
+100%-given-caught rate by an increasingly rare cheating rate -- a reporting
+bug, now fixed, not a learning bug.
+
+The cheating rate itself is a separate, real problem, though:
+
+| w | exact | learned IQM |
 |---|---|---|
-| 0.0 | 0.424 | 0.211 |
-| 1.0 | 0.022 | 0.011 |
+| 0.0 | 0.575 | 0.424 |
+| 1.0 | 0.260 | 0.022 |
 
-Shift-blame collapses almost to zero well before the predicted threshold.
-This is a real, flagged discrepancy, not yet explained -- candidates include
-non-stationarity in independent multi-agent learning (each agent's
-environment keeps changing as its 3 peers also learn, unlike Part 1's i.i.d.
-bandit), or under-training relative to N=4's larger combined state-action
-space at only 10k episodes. Needs more seeds and likely more training
-episodes before drawing a conclusion either way -- flagged rather than
-resolved, per "stop before the 10-seed run."
+At `w=1.0` the learned agents fall far short of the exact prediction
+(0.260), usually collapsing to near-zero cheating. Tried, on the
+detection=0.5/w=1.0 case specifically:
+
+- **Longer training** (30k vs 10k episodes, same epsilon=0.2): no change,
+  still collapses to 0. Ruling out "just needs more episodes."
+- **More exploration** (epsilon=0.35): partial improvement, to ~0.06-0.07
+  -- still well short of 0.260.
+- **A blame_q warmup** (2-3k episodes where action is forced to always
+  cheat, so blame_q gets real caught-cheating experience before normal
+  training starts): similar partial improvement (~0.06-0.07), and **not
+  seed-stable** -- even combined with higher exploration and 20k episodes,
+  2 of 3 seeds still collapsed back to 0.
+
+Working hypothesis: independent tabular Q-learning at N=4 can get stuck
+learning "don't cheat" in `own_q` before `blame_q` has had enough
+caught-cheating experience to show that shifting makes cheating worthwhile
+again -- a chicken-and-egg problem that gets worse, not better, with more
+training once the trap has been entered, and that none of the three
+interventions tried reliably escapes. **Flagged as an open problem, not
+resolved in this pass** -- may need centralized training, scheduled
+exploration tied to the catch rate specifically, or a different learning
+rule entirely, rather than more of the same tabular approach. Revisit
+before any claim about N=4's behavior goes into a final write-up.
 
 ## Not run yet
 
 The full plan's detection x payment x N x w grid, 10 seeds, `blame_cost`
-sensitivity sweep, and the N=4 sum-of-peers reward variant. Stopping here
-as instructed.
+sensitivity sweep, the N=4 sum-of-peers reward variant, and a fix for the
+N=4 under-cheating problem above. Stopping here as instructed.
